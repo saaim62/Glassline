@@ -22,7 +22,9 @@ public class Glassline : ModuleRules
 			"GameplayTags",
 			"UMG",
 			"StateTreeModule",
-			"GameplayStateTreeModule"
+			"GameplayStateTreeModule",
+			"ImageCore",
+			"RenderCore"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -30,5 +32,13 @@ public class Glassline : ModuleRules
 			"Slate",
 			"SlateCore"
 		});
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[]
+			{
+				"UnrealEd"
+			});
+		}
 	}
 }
