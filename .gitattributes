@@ -1,0 +1,25 @@
+# Text normalization
+* text=auto
+*.cpp text eol=lf
+*.h text eol=lf
+*.cs text eol=lf
+*.ini text eol=lf
+*.md text eol=lf
+*.uproject text eol=lf
+*.json text eol=lf
+*.sh text eol=lf
+
+# Unreal and art binaries (no LFS installed on host)
+*.uasset binary
+*.umap binary
+*.png binary
+*.jpg binary
+*.tga binary
+*.fbx binary
+*.glb binary
+*.gltf binary
+*.blend binary
+*.wav binary
+*.ogg binary
+*.exr binary
+*.hdr binary

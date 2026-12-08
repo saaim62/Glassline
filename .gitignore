@@ -1,0 +1,17 @@
+# Unreal Engine generated directories and caches
+Binaries/
+Intermediate/
+DerivedDataCache/
+Saved/
+Build/
+
+# IDE and OS files
+.vs/
+.vscode/
+*.xcodeproj
+*.xcworkspace
+*.sln
+.DS_Store
+
+# Legacy preflight workspace folder
+CounterStrike/
