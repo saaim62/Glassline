@@ -113,6 +113,36 @@ AGlasslineRelaySite::AGlasslineRelaySite()
 void AGlasslineRelaySite::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Upgrade to bespoke hero Relay station mesh once imported (fallback safely to cylinder if not yet built)
+	if (PedestalMesh)
+	{
+		if (UStaticMesh* HeroStationMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Glassline/Environment/Architecture/SM_RelayStation_Hero.SM_RelayStation_Hero")))
+		{
+			PedestalMesh->SetMobility(EComponentMobility::Movable);
+			PedestalMesh->SetStaticMesh(HeroStationMesh);
+			PedestalMesh->SetRelativeScale3D(FVector(1.0f, 1.0f, 1.0f));
+			if (UMaterialInterface* DarkSteel = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Glassline/Environment/Materials/MI_Dark_Steel.MI_Dark_Steel")))
+			{
+				PedestalMesh->SetMaterial(0, DarkSteel);
+			}
+			if (UMaterialInterface* BrushedMetal = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Glassline/Environment/Materials/MI_Brushed_Metal.MI_Brushed_Metal")))
+			{
+				PedestalMesh->SetMaterial(1, BrushedMetal);
+			}
+			if (UMaterialInterface* MagentaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Glassline/Environment/Materials/MI_Emissive_Magenta.MI_Emissive_Magenta")))
+			{
+				PedestalMesh->SetMaterial(2, MagentaMat);
+			}
+			if (CoreBeaconMesh)
+			{
+				CoreBeaconMesh->SetVisibility(false);
+				CoreBeaconMesh->SetHiddenInGame(true);
+			}
+			return;
+		}
+	}
+
 	if (UMaterialInterface* BaseMat = CoreBeaconMesh ? CoreBeaconMesh->GetMaterial(0) : nullptr)
 	{
 		if (UMaterialInstanceDynamic* MagentaMID = UMaterialInstanceDynamic::Create(BaseMat, this))

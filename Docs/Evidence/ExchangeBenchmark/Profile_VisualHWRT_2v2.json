@@ -1,0 +1,23 @@
+{
+  "scope": "2v2_Exchange_Visual_Benchmark",
+  "preset": "VisualHardwareLumen",
+  "outputResolution": "1920x1080",
+  "screenPercentage": 75.00,
+  "dynamicGlobalIlluminationMethod": 1,
+  "reflectionMethod": 1,
+  "lumenHardwareRayTracingCVar": 1,
+  "rayTracingCVar": 1,
+  "rhiSupportsRayTracing": true,
+  "runtimeRayTracingEnabled": true,
+  "virtualShadowMaps": true,
+  "naniteEnabled": true,
+  "rhiName": "Metal",
+  "rhiAdapter": "Apple M4 Pro",
+  "sampleCount": 608,
+  "medianFPS": 26.27,
+  "meanFPS": 25.35,
+  "medianFrameTimeMs": 38.060,
+  "p95FrameTimeMs": 51.712,
+  "minFrameTimeMs": 13.893,
+  "maxFrameTimeMs": 189.333
+}

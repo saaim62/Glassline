@@ -453,13 +453,38 @@ void AGlasslineBotController::UpdateCombat(float DeltaSeconds, AGlasslineCharact
 	AGlasslineCharacter* Enemy = CurrentEnemy.Get();
 	if (!Enemy || !Enemy->IsCombatAlive())
 	{
+		if (SelfChar->IsADS())
+		{
+			SelfChar->EndADS();
+		}
+		if (SelfChar->bIsCrouched)
+		{
+			SelfChar->EndCrouchInput();
+		}
 		return;
 	}
 
-	const FVector EyeLoc = SelfChar->GetActorLocation() + FVector(0.0f, 0.0f, 64.0f);
+	if (!SelfChar->IsADS())
+	{
+		SelfChar->BeginADS();
+	}
+
+	const FVector EyeLoc = SelfChar->GetActorLocation() + FVector(0.0f, 0.0f, SelfChar->bIsCrouched ? 38.0f : 64.0f);
 	const FVector TargetAimLoc = Enemy->GetActorLocation() + FVector(0.0f, 0.0f, 34.0f);
 	const FRotator TargetRot = (TargetAimLoc - EyeLoc).Rotation();
 	SetControlRotation(FMath::RInterpTo(GetControlRotation(), TargetRot, DeltaSeconds, 12.0f));
+
+	// Tactical strafe & crouch peek during engagement so bots showcase strafe + crouch + aim cleanly
+	const float SideSign = ((RoleSlotIndex + (FMath::FloorToInt(BurstTimer * 2.0f))) % 2 == 0) ? 1.0f : -1.0f;
+	SelfChar->MoveRightInput(SideSign * 0.65f);
+	if (bInBurstPause && (RoleSlotIndex % 2 == 1))
+	{
+		SelfChar->BeginCrouchInput();
+	}
+	else if (SelfChar->bIsCrouched)
+	{
+		SelfChar->EndCrouchInput();
+	}
 
 	if (SightReactionElapsed < ReactionDelaySeconds)
 	{

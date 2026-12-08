@@ -1,15 +1,21 @@
 #include "Combat/GlasslineCharacter.h"
 
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimSingleNodeInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Combat/GlasslineWeaponComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "Materials/MaterialInstanceDynamic.h"
+#include "Kismet/GameplayStatics.h"
 #include "Match/GlasslineGameMode.h"
 #include "Match/GlasslineGameState.h"
 #include "Match/GlasslineRelaySite.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 AGlasslineCharacter::AGlasslineCharacter()
@@ -29,6 +35,19 @@ AGlasslineCharacter::AGlasslineCharacter()
 	MoveComp->JumpZVelocity = 420.0f;
 	MoveComp->AirControl = 0.45f;
 	MoveComp->NavAgentProps.bCanCrouch = true;
+	MoveComp->bUseControllerDesiredRotation = false;
+	bUseControllerRotationYaw = true;
+
+	// Third-person character skeletal mesh (Paragon Wraith / Wraith_LunarOps)
+	if (USkeletalMeshComponent* Mesh3P = GetMesh())
+	{
+		Mesh3P->SetRelativeLocation(FVector(0.0f, 0.0f, -88.0f));
+		Mesh3P->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
+		Mesh3P->SetOwnerNoSee(true);
+		Mesh3P->SetCastShadow(true);
+		Mesh3P->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh3P->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	}
 
 	FirstPersonCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
 	FirstPersonCamera->SetupAttachment(Capsule);
@@ -36,53 +55,195 @@ AGlasslineCharacter::AGlasslineCharacter()
 	FirstPersonCamera->bUsePawnControlRotation = true;
 	FirstPersonCamera->FieldOfView = 90.0f;
 
+	// Keep legacy proxy components hidden (HeadVisualMesh stays active as QueryOnly headshot collider)
 	BodyVisualMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BodyVisualMesh"));
 	BodyVisualMesh->SetupAttachment(Capsule);
-	BodyVisualMesh->SetRelativeLocation(FVector(0.0f, 0.0f, -18.0f));
-	BodyVisualMesh->SetRelativeScale3D(FVector(0.55f, 0.55f, 1.15f));
-	BodyVisualMesh->SetOwnerNoSee(true);
+	BodyVisualMesh->SetVisibility(false);
+	BodyVisualMesh->SetHiddenInGame(true);
 	BodyVisualMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	HeadVisualMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeadVisualMesh"));
 	HeadVisualMesh->SetupAttachment(Capsule);
 	HeadVisualMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 62.0f));
-	HeadVisualMesh->SetRelativeScale3D(FVector(0.34f, 0.34f, 0.38f));
-	HeadVisualMesh->SetOwnerNoSee(true);
+	HeadVisualMesh->SetRelativeScale3D(FVector(0.32f, 0.32f, 0.36f));
+	HeadVisualMesh->SetVisibility(false);
+	HeadVisualMesh->SetHiddenInGame(true);
 	HeadVisualMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	HeadVisualMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 	HeadVisualMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 
 	FirstPersonWeaponMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FirstPersonWeaponMesh"));
 	FirstPersonWeaponMesh->SetupAttachment(FirstPersonCamera);
-	FirstPersonWeaponMesh->SetRelativeLocation(FVector(42.0f, 16.0f, -14.0f));
-	FirstPersonWeaponMesh->SetRelativeScale3D(FVector(0.58f, 0.06f, 0.09f));
-	FirstPersonWeaponMesh->SetOnlyOwnerSee(true);
-	FirstPersonWeaponMesh->SetCastShadow(false);
+	FirstPersonWeaponMesh->SetVisibility(false);
+	FirstPersonWeaponMesh->SetHiddenInGame(true);
 	FirstPersonWeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	if (CylinderMesh.Succeeded())
-	{
-		BodyVisualMesh->SetStaticMesh(CylinderMesh.Object);
-	}
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	if (SphereMesh.Succeeded())
 	{
 		HeadVisualMesh->SetStaticMesh(SphereMesh.Object);
 	}
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (CubeMesh.Succeeded())
-	{
-		FirstPersonWeaponMesh->SetStaticMesh(CubeMesh.Object);
-	}
+
+	// Production First-Person Arms + Gloves + Rigged Rifle
+	// Camera eye in Manny space sits around Z ~ 158 cm; positioning root at (0, 0, -158) puts arms in camera frame
+	FirstPersonHandsMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FirstPersonHandsMesh"));
+	FirstPersonHandsMesh->SetupAttachment(FirstPersonCamera);
+	FirstPersonHandsMesh->SetRelativeLocation(FVector(7.0f, 0.0f, -162.61f));
+	FirstPersonHandsMesh->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
+	FirstPersonHandsMesh->SetOnlyOwnerSee(true);
+	FirstPersonHandsMesh->SetCastShadow(false);
+	FirstPersonHandsMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FirstPersonHandsMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
+	FirstPersonGlovesMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FirstPersonGlovesMesh"));
+	FirstPersonGlovesMesh->SetupAttachment(FirstPersonHandsMesh);
+	FirstPersonGlovesMesh->SetOnlyOwnerSee(true);
+	FirstPersonGlovesMesh->SetCastShadow(false);
+	FirstPersonGlovesMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FirstPersonGlovesMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
+	FirstPersonRifleMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FirstPersonRifleMesh"));
+	FirstPersonRifleMesh->SetupAttachment(FirstPersonHandsMesh);
+	FirstPersonRifleMesh->SetRelativeLocation(FVector(-8.66f, 2.84f, 0.83f));
+	FirstPersonRifleMesh->SetRelativeRotation(FRotator(-10.45f, 167.60f, 11.11f));
+	FirstPersonRifleMesh->SetOnlyOwnerSee(true);
+	FirstPersonRifleMesh->SetCastShadow(false);
+	FirstPersonRifleMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FirstPersonRifleMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
+	MuzzleFlashLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MuzzleFlashLight"));
+	MuzzleFlashLight->SetupAttachment(FirstPersonCamera);
+	MuzzleFlashLight->SetRelativeLocation(FVector(78.0f, 12.0f, -8.0f));
+	MuzzleFlashLight->SetLightColor(FLinearColor(1.0f, 0.78f, 0.45f));
+	MuzzleFlashLight->SetIntensity(0.0f);
+	MuzzleFlashLight->SetAttenuationRadius(420.0f);
+	MuzzleFlashLight->SetCastShadows(false);
 
 	WeaponComponent = CreateDefaultSubobject<UGlasslineWeaponComponent>(TEXT("WeaponComponent"));
+}
+
+void AGlasslineCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	EnsureVisualAndAudioAssetsLoaded();
+	UpdateTeamAppearance();
+}
+
+void AGlasslineCharacter::EnsureVisualAndAudioAssetsLoaded()
+{
+	if (bAssetsInitialized)
+	{
+		return;
+	}
+	bAssetsInitialized = true;
+
+	RunnerBodyMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Meshes/Wraith.Wraith"));
+	WardenBodyMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Skins/LunarOps/Meshes/Wraith_LunarOps.Wraith_LunarOps"));
+	if (!WardenBodyMeshAsset)
+	{
+		WardenBodyMeshAsset = RunnerBodyMeshAsset;
+	}
+
+	FPHandsMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Hands/Male/SKM_FirstPersonHand_Male.SKM_FirstPersonHand_Male"));
+	FPGlovesMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Hands/Male/SKM_GlovesFull_Male.SKM_GlovesFull_Male"));
+	FPRifleMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Meshes/Weapon/SKM_Weapon_Full.SKM_Weapon_Full"));
+
+	Anim3P_IdleCombat = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Locomotion_Combat/Idle_Combat.Idle_Combat"));
+	Anim3P_IdleAim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Idle_Ability_RMB.Idle_Ability_RMB"));
+	Anim3P_JogFwd = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Locomotion_Combat/Jog_Fwd_Combat.Jog_Fwd_Combat"));
+	Anim3P_JogBwd = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Locomotion_Combat/Jog_Bwd_Combat.Jog_Bwd_Combat"));
+	Anim3P_JogLeft = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Locomotion_Combat/Jog_Left_Combat.Jog_Left_Combat"));
+	Anim3P_JogRight = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Locomotion_Combat/Jog_Right_Combat.Jog_Right_Combat"));
+	Anim3P_AimWalkFwd = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Ability_RMB_Walk_Fwd.Ability_RMB_Walk_Fwd"));
+	Anim3P_AimWalkBwd = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Ability_RMB_Walk_Bwd.Ability_RMB_Walk_Bwd"));
+	Anim3P_AimWalkLeft = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Ability_RMB_Walk_Left.Ability_RMB_Walk_Left"));
+	Anim3P_AimWalkRight = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Ability_RMB_Walk_Right.Ability_RMB_Walk_Right"));
+
+	Anim1P_Idle = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/AS_Rifle_Idle.AS_Rifle_Idle"));
+	Anim1P_Walk = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/AS_Rifle_Walk.AS_Rifle_Walk"));
+	Anim1P_Sprint = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/AS_Rifle_Sprint.AS_Rifle_Sprint"));
+	Anim1P_ADSPose = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/AS_Rifle_ADS_Pose.AS_Rifle_ADS_Pose"));
+	if (!Anim1P_ADSPose)
+	{
+		Anim1P_ADSPose = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/AS_Rifle_ADS_In.AS_Rifle_ADS_In"));
+	}
+	Anim1P_Draw = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/AS_Rifle_Draw.AS_Rifle_Draw"));
+	Anim1P_Fire = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/AS_Rifle_Fire.AS_Rifle_Fire"));
+	Anim1P_ADSFire = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/AS_Rifle_ADS_Fire.AS_Rifle_ADS_Fire"));
+	Anim1P_Reload = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/AS_Rifle_Reload.AS_Rifle_Reload"));
+	Anim1P_ReloadEmpty = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/AS_Rifle_Reload_Empty.AS_Rifle_Reload_Empty"));
+
+	AnimWep_Idle = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/Weapons/AS_Weapon_Rifle_Idle.AS_Weapon_Rifle_Idle"));
+	AnimWep_Fire = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/Weapons/AS_Weapon_Rifle_Fire.AS_Weapon_Rifle_Fire"));
+	AnimWep_Reload = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/Weapons/AS_Weapon_Rifle_Reload.AS_Weapon_Rifle_Reload"));
+	AnimWep_ReloadEmpty = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/Weapons/AS_Weapon_Rifle_Reload_Empty.AS_Weapon_Rifle_Reload_Empty"));
+
+	Sound_Fire = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_VX79_Fire.SFX_VX79_Fire"));
+	Sound_DryFire = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_VX79_DryFire.SFX_VX79_DryFire"));
+	Sound_Equip = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_VX79_Equip.SFX_VX79_Equip"));
+	Sound_ReloadMagOut = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_VX79_Reload_MagOut.SFX_VX79_Reload_MagOut"));
+	Sound_ReloadMagIn = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_VX79_Reload_MagIn.SFX_VX79_Reload_MagIn"));
+	Sound_ReloadBolt = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_VX79_Reload_Bolt.SFX_VX79_Reload_Bolt"));
+	Sound_Footstep = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_Footstep_WetAsphalt.SFX_Footstep_WetAsphalt"));
+
+	if (FirstPersonHandsMesh && FPHandsMeshAsset)
+	{
+		FirstPersonHandsMesh->SetSkeletalMesh(FPHandsMeshAsset);
+		FirstPersonHandsMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+		if (Anim1P_Idle)
+		{
+			FirstPersonHandsMesh->PlayAnimation(Anim1P_Idle, true);
+			Current1PLoopAnim = Anim1P_Idle;
+			ActiveFirstPersonAnimName = Anim1P_Idle->GetName();
+		}
+	}
+
+	if (FirstPersonGlovesMesh && FPGlovesMeshAsset && FirstPersonHandsMesh)
+	{
+		FirstPersonGlovesMesh->SetSkeletalMesh(FPGlovesMeshAsset);
+		FirstPersonGlovesMesh->SetLeaderPoseComponent(FirstPersonHandsMesh);
+	}
+
+	if (FirstPersonRifleMesh && FPRifleMeshAsset && FirstPersonHandsMesh)
+	{
+		FirstPersonRifleMesh->SetSkeletalMesh(FPRifleMeshAsset);
+		const FName AttachSocket = FirstPersonHandsMesh->DoesSocketExist(TEXT("hand_r"))
+			? FName(TEXT("hand_r"))
+			: FName(TEXT("weapon_r"));
+		FirstPersonRifleMesh->AttachToComponent(FirstPersonHandsMesh, FAttachmentTransformRules::KeepRelativeTransform, AttachSocket);
+		FirstPersonRifleMesh->SetRelativeLocation(FVector(-8.66f, 2.84f, 0.83f));
+		FirstPersonRifleMesh->SetRelativeRotation(FRotator(-10.45f, 167.60f, 11.11f));
+		FirstPersonRifleMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+		if (AnimWep_Idle)
+		{
+			FirstPersonRifleMesh->PlayAnimation(AnimWep_Idle, true);
+		}
+	}
 }
 
 void AGlasslineCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	EnsureVisualAndAudioAssetsLoaded();
+
+	if (MuzzleFlashRemaining > 0.0f)
+	{
+		MuzzleFlashRemaining = FMath::Max(0.0f, MuzzleFlashRemaining - DeltaSeconds);
+		if (MuzzleFlashLight && MuzzleFlashRemaining <= 0.0f)
+		{
+			MuzzleFlashLight->SetIntensity(0.0f);
+		}
+	}
+
+	if (OneShot1PRemaining > 0.0f)
+	{
+		OneShot1PRemaining = FMath::Max(0.0f, OneShot1PRemaining - DeltaSeconds);
+	}
+
 	UpdateFirstPersonWeaponTransform(DeltaSeconds);
+	UpdateFirstPersonAnimation(DeltaSeconds);
+	UpdateThirdPersonAnimation(DeltaSeconds);
+	UpdateReloadAudioAndFootsteps(DeltaSeconds);
 }
 
 FGlasslineDamageResult AGlasslineCharacter::ApplyGlasslineDamage(const FGlasslineDamageSpec& Spec)
@@ -112,10 +273,7 @@ FGlasslineDamageResult AGlasslineCharacter::ApplyGlasslineDamage(const FGlasslin
 		bIsADS = false;
 		bIsSprinting = false;
 		EndObjectiveInteract();
-		if (WeaponComponent)
-		{
-			WeaponComponent->CancelReload();
-		}
+		CancelWeaponReload();
 
 		if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
 		{
@@ -124,9 +282,18 @@ FGlasslineDamageResult AGlasslineCharacter::ApplyGlasslineDamage(const FGlasslin
 		}
 		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		HeadVisualMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		BodyVisualMesh->SetVisibility(false, true);
-		HeadVisualMesh->SetVisibility(false, true);
-		FirstPersonWeaponMesh->SetVisibility(false, true);
+		if (USkeletalMeshComponent* Mesh3P = GetMesh())
+		{
+			Mesh3P->SetVisibility(false, true);
+		}
+		if (FirstPersonHandsMesh)
+		{
+			FirstPersonHandsMesh->SetVisibility(false, true);
+		}
+		if (MuzzleFlashLight)
+		{
+			MuzzleFlashLight->SetIntensity(0.0f);
+		}
 
 		if (UWorld* World = GetWorld())
 		{
@@ -146,6 +313,8 @@ void AGlasslineCharacter::ResetCharacterForRound(
 	bool bInCarryingRelay,
 	const FString& InDisplayName)
 {
+	EnsureVisualAndAudioAssetsLoaded();
+
 	Team = InTeam;
 	Health = MaxHealth;
 	bAlive = true;
@@ -156,6 +325,10 @@ void AGlasslineCharacter::ResetCharacterForRound(
 	ActiveSlot = EGlasslineWeaponSlot::Primary;
 	DisplayName = InDisplayName;
 	ActiveInteractSite.Reset();
+	OneShot1PRemaining = 0.0f;
+	ReloadAudioStage = 0;
+	Current3PLoopAnim.Reset();
+	Current1PLoopAnim.Reset();
 
 	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
 	{
@@ -163,13 +336,19 @@ void AGlasslineCharacter::ResetCharacterForRound(
 		MoveComp->SetMovementMode(MOVE_Walking);
 		MoveComp->MaxWalkSpeed = 540.0f;
 	}
+	UnCrouch();
 
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	HeadVisualMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	BodyVisualMesh->SetVisibility(true, true);
-	HeadVisualMesh->SetVisibility(true, true);
-	FirstPersonWeaponMesh->SetVisibility(true, true);
+	if (USkeletalMeshComponent* Mesh3P = GetMesh())
+	{
+		Mesh3P->SetVisibility(true, true);
+	}
+	if (FirstPersonHandsMesh)
+	{
+		FirstPersonHandsMesh->SetVisibility(true, true);
+	}
 
 	SetActorTransform(SpawnTransform, false, nullptr, ETeleportType::TeleportPhysics);
 	if (AController* Ctrl = GetController())
@@ -183,6 +362,22 @@ void AGlasslineCharacter::ResetCharacterForRound(
 	}
 
 	UpdateTeamAppearance();
+
+	// Play equip draw animation + cue on round reset
+	if (FirstPersonHandsMesh && Anim1P_Draw)
+	{
+		FirstPersonHandsMesh->PlayAnimation(Anim1P_Draw, false);
+		OneShot1PRemaining = Anim1P_Draw->GetPlayLength() * 0.85f;
+		ActiveFirstPersonAnimName = Anim1P_Draw->GetName();
+	}
+	if (FirstPersonRifleMesh && AnimWep_Idle)
+	{
+		FirstPersonRifleMesh->PlayAnimation(AnimWep_Idle, true);
+	}
+	if (IsPlayerControlled())
+	{
+		PlaySoundCueSafe(Sound_Equip, GetActorLocation(), 0.7f);
+	}
 }
 
 bool AGlasslineCharacter::CanActInCurrentPhase() const
@@ -210,7 +405,7 @@ void AGlasslineCharacter::GetAimViewPoint(FVector& OutLocation, FRotator& OutRot
 	}
 	else
 	{
-		OutLocation = GetActorLocation() + FVector(0.0f, 0.0f, 64.0f);
+		OutLocation = GetActorLocation() + FVector(0.0f, 0.0f, bIsCrouched ? 38.0f : 64.0f);
 	}
 
 	OutRotation = GetController() ? GetController()->GetControlRotation() : GetActorRotation();
@@ -230,7 +425,7 @@ bool AGlasslineCharacter::FireWeaponOnce(FRandomStream* OptionalRng, FHitResult*
 	const float PlanarSpeed = GetVelocity().Size2D();
 	const bool bFalling = GetCharacterMovement() ? GetCharacterMovement()->IsFalling() : false;
 
-	return WeaponComponent->FireShot(
+	const bool bFired = WeaponComponent->FireShot(
 		AimLoc,
 		AimRot,
 		bIsADS,
@@ -239,6 +434,35 @@ bool AGlasslineCharacter::FireWeaponOnce(FRandomStream* OptionalRng, FHitResult*
 		bIsSprinting,
 		OptionalRng,
 		OutHit);
+
+	if (bFired)
+	{
+		PlaySoundCueSafe(Sound_Fire, AimLoc, IsPlayerControlled() ? 0.85f : 0.65f);
+		if (MuzzleFlashLight && IsPlayerControlled())
+		{
+			MuzzleFlashLight->SetIntensity(3600.0f);
+			MuzzleFlashRemaining = 0.045f;
+		}
+
+		UAnimSequence* FireSeq = bIsADS ? (Anim1P_ADSFire ? Anim1P_ADSFire.Get() : Anim1P_Fire.Get()) : Anim1P_Fire.Get();
+		if (FirstPersonHandsMesh && FireSeq)
+		{
+			FirstPersonHandsMesh->PlayAnimation(FireSeq, false);
+			OneShot1PRemaining = FMath::Min(0.18f, FireSeq->GetPlayLength());
+			ActiveFirstPersonAnimName = FireSeq->GetName();
+			Current1PLoopAnim.Reset();
+		}
+		if (FirstPersonRifleMesh && AnimWep_Fire)
+		{
+			FirstPersonRifleMesh->PlayAnimation(AnimWep_Fire, false);
+		}
+	}
+	else if (WeaponComponent->DidLastTriggerDryFire() && IsPlayerControlled())
+	{
+		PlaySoundCueSafe(Sound_DryFire, AimLoc, 0.7f);
+	}
+
+	return bFired;
 }
 
 bool AGlasslineCharacter::StartWeaponReload()
@@ -250,16 +474,70 @@ bool AGlasslineCharacter::StartWeaponReload()
 	bIsSprinting = false;
 	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
 	{
-		MoveComp->MaxWalkSpeed = 540.0f;
+		MoveComp->MaxWalkSpeed = bIsADS ? 380.0f : 540.0f;
 	}
-	return WeaponComponent->StartReload();
+
+	const bool bEmptyReload = (WeaponComponent->GetAmmoState().MagazineAmmo == 0);
+	const bool bStarted = WeaponComponent->StartReload();
+	if (bStarted)
+	{
+		ReloadAudioStage = 1;
+		const float TargetDuration = FMath::Max(0.2f, WeaponComponent->GetDefinition().ReloadDurationSeconds);
+
+		UAnimSequence* ArmReloadSeq = bEmptyReload ? Anim1P_ReloadEmpty.Get() : Anim1P_Reload.Get();
+		if (!ArmReloadSeq)
+		{
+			ArmReloadSeq = Anim1P_Reload.Get();
+		}
+		if (FirstPersonHandsMesh && ArmReloadSeq)
+		{
+			const float RawLen = FMath::Max(0.1f, ArmReloadSeq->GetPlayLength());
+			const float Rate = RawLen / TargetDuration;
+			FirstPersonHandsMesh->PlayAnimation(ArmReloadSeq, false);
+			FirstPersonHandsMesh->SetPlayRate(Rate);
+			OneShot1PRemaining = TargetDuration;
+			ActiveFirstPersonAnimName = ArmReloadSeq->GetName();
+			Current1PLoopAnim.Reset();
+		}
+
+		UAnimSequence* WepReloadSeq = bEmptyReload ? AnimWep_ReloadEmpty.Get() : AnimWep_Reload.Get();
+		if (!WepReloadSeq)
+		{
+			WepReloadSeq = AnimWep_Reload.Get();
+		}
+		if (FirstPersonRifleMesh && WepReloadSeq)
+		{
+			const float WepLen = FMath::Max(0.1f, WepReloadSeq->GetPlayLength());
+			FirstPersonRifleMesh->PlayAnimation(WepReloadSeq, false);
+			FirstPersonRifleMesh->SetPlayRate(WepLen / TargetDuration);
+		}
+	}
+
+	return bStarted;
 }
 
 void AGlasslineCharacter::CancelWeaponReload()
 {
+	const bool bWasReloading = WeaponComponent && WeaponComponent->GetAmmoState().bReloading;
 	if (WeaponComponent)
 	{
 		WeaponComponent->CancelReload();
+	}
+	ReloadAudioStage = 0;
+
+	if (bWasReloading)
+	{
+		OneShot1PRemaining = 0.0f;
+		Current1PLoopAnim.Reset();
+		if (FirstPersonHandsMesh)
+		{
+			FirstPersonHandsMesh->SetPlayRate(1.0f);
+		}
+		if (FirstPersonRifleMesh && AnimWep_Idle)
+		{
+			FirstPersonRifleMesh->SetPlayRate(1.0f);
+			FirstPersonRifleMesh->PlayAnimation(AnimWep_Idle, true);
+		}
 	}
 }
 
@@ -269,6 +547,11 @@ void AGlasslineCharacter::BeginADS()
 	{
 		bIsADS = true;
 		bIsSprinting = false;
+		if (!WeaponComponent || !WeaponComponent->GetAmmoState().bReloading)
+		{
+			OneShot1PRemaining = 0.0f;
+			Current1PLoopAnim.Reset();
+		}
 		if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
 		{
 			MoveComp->MaxWalkSpeed = 380.0f;
@@ -317,6 +600,18 @@ void AGlasslineCharacter::RequestWeaponSwapSlot(EGlasslineWeaponSlot NewSlot)
 	}
 	CancelWeaponReload();
 	ActiveSlot = NewSlot;
+	if (FirstPersonHandsMesh && Anim1P_Draw)
+	{
+		FirstPersonHandsMesh->PlayAnimation(Anim1P_Draw, false);
+		FirstPersonHandsMesh->SetPlayRate(1.0f);
+		OneShot1PRemaining = Anim1P_Draw->GetPlayLength() * 0.85f;
+		ActiveFirstPersonAnimName = Anim1P_Draw->GetName();
+		Current1PLoopAnim.Reset();
+	}
+	if (IsPlayerControlled())
+	{
+		PlaySoundCueSafe(Sound_Equip, GetActorLocation(), 0.7f);
+	}
 }
 
 void AGlasslineCharacter::BeginObjectiveInteract()
@@ -410,41 +705,109 @@ void AGlasslineCharacter::JumpInput()
 
 void AGlasslineCharacter::UpdateTeamAppearance()
 {
-	// Runners: cool cyan-slate silhouette; Wardens: warm amber-steel silhouette
-	const FLinearColor TeamColor = (Team == EGlasslineTeam::Runners)
-		? FLinearColor(0.08f, 0.68f, 0.88f, 1.0f)
-		: FLinearColor(0.90f, 0.48f, 0.12f, 1.0f);
-
-	if (!BodyMID && BodyVisualMesh)
+	USkeletalMeshComponent* Mesh3P = GetMesh();
+	if (!Mesh3P)
 	{
-		if (UMaterialInterface* BaseMat = BodyVisualMesh->GetMaterial(0))
-		{
-			BodyMID = UMaterialInstanceDynamic::Create(BaseMat, this);
-			BodyVisualMesh->SetMaterial(0, BodyMID);
-		}
-	}
-	if (BodyMID)
-	{
-		BodyMID->SetVectorParameterValue(TEXT("Color"), TeamColor);
+		return;
 	}
 
-	if (!HeadMID && HeadVisualMesh)
+	USkeletalMesh* DesiredMesh = (Team == EGlasslineTeam::Runners) ? RunnerBodyMeshAsset.Get() : WardenBodyMeshAsset.Get();
+	if (DesiredMesh && Mesh3P->GetSkeletalMeshAsset() != DesiredMesh)
 	{
-		if (UMaterialInterface* HeadBaseMat = HeadVisualMesh->GetMaterial(0))
+		Mesh3P->SetSkeletalMesh(DesiredMesh);
+	}
+	Mesh3P->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+
+	if (HeadVisualMesh)
+	{
+		if (Mesh3P->DoesSocketExist(TEXT("head")))
 		{
-			HeadMID = UMaterialInstanceDynamic::Create(HeadBaseMat, this);
-			HeadVisualMesh->SetMaterial(0, HeadMID);
+			HeadVisualMesh->AttachToComponent(Mesh3P, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("head"));
+			HeadVisualMesh->SetRelativeLocation(FVector::ZeroVector);
 		}
 	}
-	if (HeadMID)
+
+	if (Anim3P_IdleCombat)
 	{
-		HeadMID->SetVectorParameterValue(TEXT("Color"), TeamColor * 1.15f);
+		Mesh3P->PlayAnimation(Anim3P_IdleCombat, true);
+		Current3PLoopAnim = Anim3P_IdleCombat;
+		ActiveThirdPersonAnimName = Anim3P_IdleCombat->GetName();
+	}
+}
+
+void AGlasslineCharacter::UpdateThirdPersonAnimation(float DeltaSeconds)
+{
+	USkeletalMeshComponent* Mesh3P = GetMesh();
+	if (!Mesh3P || !bAlive)
+	{
+		return;
+	}
+
+	// Keep feet grounded cleanly when crouching
+	const float TargetMeshZ = bIsCrouched ? -64.0f : -88.0f;
+	MeshZOffsetCurrent = FMath::FInterpTo(MeshZOffsetCurrent, TargetMeshZ, DeltaSeconds, 14.0f);
+	Mesh3P->SetRelativeLocation(FVector(0.0f, 0.0f, MeshZOffsetCurrent));
+
+	const FVector Vel = GetVelocity();
+	const FVector PlanarVel(Vel.X, Vel.Y, 0.0f);
+	const float PlanarSpeed = PlanarVel.Size();
+
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	const FVector Right = GetActorRightVector().GetSafeNormal2D();
+	const float FwdSpeed = FVector::DotProduct(PlanarVel, Forward);
+	const float RightSpeed = FVector::DotProduct(PlanarVel, Right);
+
+	UAnimSequence* DesiredAnim = Anim3P_IdleCombat.Get();
+	float PlayRate = 1.0f;
+
+	if (bIsCrouched || bIsADS)
+	{
+		if (PlanarSpeed >= 15.0f)
+		{
+			if (FMath::Abs(FwdSpeed) >= FMath::Abs(RightSpeed))
+			{
+				DesiredAnim = (FwdSpeed >= 0.0f) ? Anim3P_AimWalkFwd.Get() : Anim3P_AimWalkBwd.Get();
+			}
+			else
+			{
+				DesiredAnim = (RightSpeed >= 0.0f) ? Anim3P_AimWalkRight.Get() : Anim3P_AimWalkLeft.Get();
+			}
+			PlayRate = FMath::Clamp(PlanarSpeed / 240.0f, 0.5f, 1.4f);
+		}
+		else
+		{
+			DesiredAnim = Anim3P_IdleAim ? Anim3P_IdleAim.Get() : Anim3P_IdleCombat.Get();
+			PlayRate = 1.0f;
+		}
+	}
+	else if (PlanarSpeed >= 18.0f)
+	{
+		if (FMath::Abs(FwdSpeed) >= FMath::Abs(RightSpeed))
+		{
+			DesiredAnim = (FwdSpeed >= 0.0f) ? Anim3P_JogFwd.Get() : Anim3P_JogBwd.Get();
+		}
+		else
+		{
+			DesiredAnim = (RightSpeed >= 0.0f) ? Anim3P_JogRight.Get() : Anim3P_JogLeft.Get();
+		}
+		PlayRate = FMath::Clamp(PlanarSpeed / 460.0f, 0.45f, 1.45f);
+	}
+
+	if (DesiredAnim)
+	{
+		if (Current3PLoopAnim.Get() != DesiredAnim)
+		{
+			Mesh3P->PlayAnimation(DesiredAnim, true);
+			Current3PLoopAnim = DesiredAnim;
+			ActiveThirdPersonAnimName = DesiredAnim->GetName();
+		}
+		Mesh3P->SetPlayRate(PlayRate);
 	}
 }
 
 void AGlasslineCharacter::UpdateFirstPersonWeaponTransform(float DeltaSeconds)
 {
-	if (!FirstPersonCamera || !FirstPersonWeaponMesh)
+	if (!FirstPersonCamera || !FirstPersonHandsMesh)
 	{
 		return;
 	}
@@ -455,10 +818,182 @@ void AGlasslineCharacter::UpdateFirstPersonWeaponTransform(float DeltaSeconds)
 	FirstPersonCamera->SetFieldOfView(FMath::FInterpTo(FirstPersonCamera->FieldOfView, TargetFOV, DeltaSeconds, 14.0f));
 
 	const FVector2D Recoil = WeaponComponent ? WeaponComponent->GetRecoilOffset() : FVector2D::ZeroVector;
+	// Subtle camera recoil kick anchored to verified BP_DemoCharacter FP hands offset (7, 0, -162.61)
 	const FVector TargetLoc = bIsADS
-		? FVector(38.0f, 0.0f, -10.0f)
-		: FVector(42.0f, 16.0f, -14.0f);
-	const FVector RecoilShift(-Recoil.Y * 0.65f, 0.0f, Recoil.Y * 0.25f);
-	const FVector CurrentLoc = FirstPersonWeaponMesh->GetRelativeLocation();
-	FirstPersonWeaponMesh->SetRelativeLocation(FMath::VInterpTo(CurrentLoc, TargetLoc + RecoilShift, DeltaSeconds, 18.0f));
+		? FVector(9.0f, 0.0f, -162.1f)
+		: FVector(7.0f, 0.0f, -162.61f);
+	const FVector RecoilShift(-Recoil.Y * 0.45f, Recoil.X * 0.25f, Recoil.Y * 0.12f);
+	const FVector CurrentLoc = FirstPersonHandsMesh->GetRelativeLocation();
+	FirstPersonHandsMesh->SetRelativeLocation(FMath::VInterpTo(CurrentLoc, TargetLoc + RecoilShift, DeltaSeconds, 18.0f));
+}
+
+void AGlasslineCharacter::UpdateFirstPersonAnimation(float DeltaSeconds)
+{
+	(void)DeltaSeconds;
+	if (!FirstPersonHandsMesh || !bAlive)
+	{
+		return;
+	}
+
+	// Don't interrupt active reload/fire/draw one-shots
+	const bool bReloading = WeaponComponent && WeaponComponent->GetAmmoState().bReloading;
+	if (bReloading || OneShot1PRemaining > 0.0f)
+	{
+		return;
+	}
+
+	const float PlanarSpeed = GetVelocity().Size2D();
+	UAnimSequence* DesiredLoop = Anim1P_Idle.Get();
+	float Rate = 1.0f;
+
+	if (bIsADS)
+	{
+		DesiredLoop = Anim1P_ADSPose ? Anim1P_ADSPose.Get() : Anim1P_Idle.Get();
+	}
+	else if (bIsSprinting && PlanarSpeed > 260.0f)
+	{
+		DesiredLoop = Anim1P_Sprint ? Anim1P_Sprint.Get() : Anim1P_Walk.Get();
+		Rate = FMath::Clamp(PlanarSpeed / 650.0f, 0.8f, 1.25f);
+	}
+	else if (PlanarSpeed > 25.0f)
+	{
+		DesiredLoop = Anim1P_Walk ? Anim1P_Walk.Get() : Anim1P_Idle.Get();
+		Rate = FMath::Clamp(PlanarSpeed / 420.0f, 0.65f, 1.3f);
+	}
+
+	if (DesiredLoop)
+	{
+		if (Current1PLoopAnim.Get() != DesiredLoop)
+		{
+			FirstPersonHandsMesh->PlayAnimation(DesiredLoop, true);
+			Current1PLoopAnim = DesiredLoop;
+			ActiveFirstPersonAnimName = DesiredLoop->GetName();
+		}
+		FirstPersonHandsMesh->SetPlayRate(Rate);
+	}
+
+	if (FirstPersonRifleMesh && AnimWep_Idle && FirstPersonRifleMesh->GetSingleNodeInstance())
+	{
+		if (!FirstPersonRifleMesh->GetSingleNodeInstance()->IsPlaying())
+		{
+			FirstPersonRifleMesh->SetPlayRate(1.0f);
+			FirstPersonRifleMesh->PlayAnimation(AnimWep_Idle, true);
+		}
+	}
+}
+
+void AGlasslineCharacter::UpdateReloadAudioAndFootsteps(float DeltaSeconds)
+{
+	if (!bAlive)
+	{
+		return;
+	}
+
+	// Stage-synced reload audio (2.1s default reload cadence)
+	if (WeaponComponent && WeaponComponent->GetAmmoState().bReloading)
+	{
+		const float Progress = WeaponComponent->GetReloadProgress();
+		if (ReloadAudioStage == 1 && Progress >= 0.10f)
+		{
+			ReloadAudioStage = 2;
+			if (IsPlayerControlled())
+			{
+				PlaySoundCueSafe(Sound_ReloadMagOut, GetActorLocation(), 0.75f);
+			}
+		}
+		else if (ReloadAudioStage == 2 && Progress >= 0.56f)
+		{
+			ReloadAudioStage = 3;
+			if (IsPlayerControlled())
+			{
+				PlaySoundCueSafe(Sound_ReloadMagIn, GetActorLocation(), 0.82f);
+			}
+		}
+		else if (ReloadAudioStage == 3 && Progress >= 0.80f)
+		{
+			ReloadAudioStage = 4;
+			if (IsPlayerControlled())
+			{
+				PlaySoundCueSafe(Sound_ReloadBolt, GetActorLocation(), 0.82f);
+			}
+		}
+	}
+	else if (ReloadAudioStage != 0)
+	{
+		ReloadAudioStage = 0;
+	}
+
+	// Grounded wet asphalt footstep timing + AI noise event
+	const UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	const float PlanarSpeed = GetVelocity().Size2D();
+	if (MoveComp && MoveComp->IsMovingOnGround() && PlanarSpeed > 140.0f && !bIsCrouched)
+	{
+		const float StrideInterval = bIsSprinting ? 0.30f : 0.43f;
+		FootstepTimer += DeltaSeconds;
+		if (FootstepTimer >= StrideInterval)
+		{
+			FootstepTimer = 0.0f;
+			PlaySoundCueSafe(Sound_Footstep, GetActorLocation(), IsPlayerControlled() ? 0.52f : 0.36f);
+		}
+	}
+	else
+	{
+		FootstepTimer = 0.22f;
+	}
+}
+
+void AGlasslineCharacter::PlaySoundCueSafe(USoundBase* Sound, const FVector& Location, float VolumeMultiplier)
+{
+	if (!Sound)
+	{
+		return;
+	}
+	if (const UWorld* World = GetWorld())
+	{
+		if (World->IsGameWorld() && GEngine && !IsRunningCommandlet())
+		{
+			UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, VolumeMultiplier);
+		}
+	}
+}
+
+bool AGlasslineCharacter::IsThirdPersonRigAnimated() const
+{
+	const USkeletalMeshComponent* Mesh3P = GetMesh();
+	return Mesh3P && Mesh3P->GetSkeletalMeshAsset() != nullptr && !ActiveThirdPersonAnimName.IsEmpty();
+}
+
+bool AGlasslineCharacter::IsFirstPersonRigAnimated() const
+{
+	return FirstPersonHandsMesh && FirstPersonHandsMesh->GetSkeletalMeshAsset() != nullptr
+		&& FirstPersonRifleMesh && FirstPersonRifleMesh->GetSkeletalMeshAsset() != nullptr
+		&& !ActiveFirstPersonAnimName.IsEmpty();
+}
+
+void AGlasslineCharacter::SetFirstPersonPresentationVisibleForCapture(bool bVisible)
+{
+	EnsureVisualAndAudioAssetsLoaded();
+	if (FirstPersonHandsMesh)
+	{
+		FirstPersonHandsMesh->SetOnlyOwnerSee(!bVisible);
+		FirstPersonHandsMesh->SetOwnerNoSee(false);
+		FirstPersonHandsMesh->SetVisibility(bVisible, true);
+	}
+	if (FirstPersonGlovesMesh)
+	{
+		FirstPersonGlovesMesh->SetOnlyOwnerSee(!bVisible);
+		FirstPersonGlovesMesh->SetOwnerNoSee(false);
+		FirstPersonGlovesMesh->SetVisibility(bVisible, true);
+	}
+	if (FirstPersonRifleMesh)
+	{
+		FirstPersonRifleMesh->SetOnlyOwnerSee(!bVisible);
+		FirstPersonRifleMesh->SetOwnerNoSee(false);
+		FirstPersonRifleMesh->SetVisibility(bVisible, true);
+	}
+	if (USkeletalMeshComponent* Mesh3P = GetMesh())
+	{
+		Mesh3P->SetOwnerNoSee(bVisible);
+		Mesh3P->SetVisibility(!bVisible, true);
+	}
 }

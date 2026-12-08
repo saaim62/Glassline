@@ -15,3 +15,15 @@ Build/
 
 # Legacy preflight workspace folder
 CounterStrike/
+
+# Third-party Fab / Poly Haven raw & large imported binary packs (kept locally; documented in Docs/AssetCredits.md)
+Content/ModularSubwayTunnels/
+Content/ParagonWraith/
+Content/FirstPersonRifleAnimations/
+Content/NY_Subway/
+Content/Fab/
+Content/Glassline/Environment/Textures/
+Content/Glassline/Environment/HDRI/
+Content/Glassline/Environment/Props/
+ArtSource/Exports/
+ArtSource/Blender/PolyHaven/

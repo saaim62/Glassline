@@ -3,12 +3,23 @@
 #include "AI/GlasslineBotController.h"
 #include "Combat/GlasslineCharacter.h"
 #include "Combat/GlasslinePlayerController.h"
+#include "Core/GlasslineGraphicsPresets.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "HAL/FileManager.h"
 #include "Match/GlasslineGameState.h"
 #include "Match/GlasslineRelaySite.h"
 #include "Match/GlasslineTerminalBuilder.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "UI/GlasslineHUD.h"
+#include "UnrealClient.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogGlasslineBenchmark, Log, All);
 
 AGlasslineGameMode::AGlasslineGameMode()
 {
@@ -51,6 +62,46 @@ void AGlasslineGameMode::HandleStartingNewPlayer_Implementation(APlayerControlle
 	(void)NewPlayer;
 }
 
+void AGlasslineGameMode::InitializeBenchmarkCLI()
+{
+	FString PresetStr;
+	if (FParse::Value(FCommandLine::Get(), TEXT("GlasslinePreset="), PresetStr))
+	{
+		bBenchmarkPresetSpecified = true;
+		if (PresetStr.Equals(TEXT("Visual"), ESearchCase::IgnoreCase))
+		{
+			RequestedPreset = EGlasslineGraphicsPreset::Visual;
+		}
+		else if (PresetStr.Equals(TEXT("VisualHWRT"), ESearchCase::IgnoreCase))
+		{
+			RequestedPreset = EGlasslineGraphicsPreset::VisualHardwareLumen;
+		}
+		else
+		{
+			RequestedPreset = EGlasslineGraphicsPreset::Performance;
+		}
+	}
+
+	if (FParse::Value(FCommandLine::Get(), TEXT("GlasslineBenchmarkOut="), BenchmarkOutJsonPath))
+	{
+		bBenchmarkActive = true;
+		RulesConfig.TeamSize = 2;
+		RulesConfig.PreparationSeconds = 0.5f;
+		RulesConfig.LiveSeconds = 180.0f;
+		RulesConfig.ActiveRelaySeconds = 35.0f;
+		RulesConfig.IntermissionSeconds = 5.0f;
+		bBotOnlyMatch = false;
+
+		FParse::Value(FCommandLine::Get(), TEXT("GlasslineCaptureDir="), BenchmarkCaptureDir);
+		FParse::Value(FCommandLine::Get(), TEXT("GlasslineVideoFramesDir="), BenchmarkVideoFramesDir);
+	}
+
+	if (bBenchmarkPresetSpecified)
+	{
+		UGlasslineGraphicsPresetLibrary::ApplyPreset(RequestedPreset, bBenchmarkActive);
+	}
+}
+
 void AGlasslineGameMode::StartPlay()
 {
 	Super::StartPlay();
@@ -60,6 +111,8 @@ void AGlasslineGameMode::StartPlay()
 	{
 		return;
 	}
+
+	InitializeBenchmarkCLI();
 
 	AGlasslineTerminalBuilder::EnsureExchangeGrayboxBuilt(World);
 	for (TActorIterator<AGlasslineRelaySite> It(World); It; ++It)
@@ -101,7 +154,6 @@ void AGlasslineGameMode::EnsureParticipantsSpawned()
 		return;
 	}
 
-	// Clean any old slots if team size changed
 	for (FGlasslineParticipantSlot& Slot : Participants)
 	{
 		if (Slot.Character)
@@ -202,7 +254,6 @@ void AGlasslineGameMode::ResetAndSetupRound()
 	const TArray<FTransform> RunnerSpawns = AGlasslineTerminalBuilder::GetRunnerSpawnTransforms();
 	const TArray<FTransform> WardenSpawns = AGlasslineTerminalBuilder::GetWardenSpawnTransforms();
 
-	// Assign relay carrier to Runner slot index 0 (prefer bot carrier if human is slot 0, or slot 0)
 	int32 RunnerCarrierSlot = INDEX_NONE;
 	for (int32 i = 0; i < Participants.Num(); ++i)
 	{
@@ -285,6 +336,11 @@ void AGlasslineGameMode::Tick(float DeltaSeconds)
 		return;
 	}
 
+	if (bBenchmarkActive)
+	{
+		TickBenchmarkRoute(DeltaSeconds);
+	}
+
 	int32 AliveRunners = 0;
 	int32 AliveWardens = 0;
 	for (const FGlasslineParticipantSlot& Slot : Participants)
@@ -314,7 +370,6 @@ void AGlasslineGameMode::Tick(float DeltaSeconds)
 
 	const FGlasslineMatchSnapshot Snapshot = RoundEvaluator.AdvanceTick(DeltaSeconds, Events);
 
-	// Detect halftime swap transition and flip participant teams before resetting the new round
 	if (Snapshot.bSidesSwapped && !bLastObservedSwapState)
 	{
 		bLastObservedSwapState = true;
@@ -354,6 +409,284 @@ void AGlasslineGameMode::Tick(float DeltaSeconds)
 		LastObservedRoundNumber = Snapshot.RoundNumber;
 		ResetAndSetupRound();
 	}
+}
+
+void AGlasslineGameMode::TickBenchmarkRoute(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	if (!World || bBenchmarkWritten)
+	{
+		return;
+	}
+
+	if (!bBenchmarkAppliedRes && GEngine)
+	{
+		bBenchmarkAppliedRes = true;
+		GEngine->Exec(World, TEXT("r.SetRes 1920x1080w"));
+		if (bBenchmarkPresetSpecified)
+		{
+			UGlasslineGraphicsPresetLibrary::ApplyPreset(RequestedPreset, true);
+		}
+	}
+
+	AGlasslinePlayerController* HumanPC = nullptr;
+	AGlasslineCharacter* HumanChar = nullptr;
+	AGlasslineCharacter* ShowcaseWarden = nullptr;
+
+	for (const FGlasslineParticipantSlot& Slot : Participants)
+	{
+		if (Slot.bIsHuman)
+		{
+			HumanPC = Cast<AGlasslinePlayerController>(Slot.Controller);
+			HumanChar = Slot.Character;
+		}
+		else if (Slot.CurrentTeam == EGlasslineTeam::Wardens && !ShowcaseWarden)
+		{
+			ShowcaseWarden = Slot.Character;
+		}
+	}
+
+	if (!HumanPC || !HumanChar)
+	{
+		return;
+	}
+
+	// Ensure bots never accidentally kill the showcase participant mid-capture
+	for (const FGlasslineParticipantSlot& Slot : Participants)
+	{
+		if (AGlasslineBotController* Bot = Cast<AGlasslineBotController>(Slot.Controller))
+		{
+			Bot->SetCombatEnabledForTest(false);
+		}
+	}
+
+	BenchmarkElapsed += DeltaSeconds;
+	const float RouteTime = BenchmarkElapsed - BenchmarkWarmupSeconds;
+
+	if (RouteTime < 0.0f)
+	{
+		// Warmup phase in Street Market entrance so Lumen surface cache, Metal PSOs, & bots settle
+		const float Alpha = FMath::Clamp(BenchmarkElapsed / BenchmarkWarmupSeconds, 0.0f, 1.0f);
+		const FVector Loc = FMath::Lerp(FVector(-1850.0f, -1240.0f, 92.0f), FVector(-1720.0f, -1200.0f, 92.0f), Alpha);
+		const FVector LookAt(-250.0f, -960.0f, 165.0f);
+		const FRotator Rot = (LookAt - (Loc + FVector(0.0f, 0.0f, 64.0f))).Rotation();
+		HumanChar->SetActorLocationAndRotation(Loc, FRotator(0.0f, Rot.Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+		HumanPC->SetControlRotation(Rot);
+		return;
+	}
+
+	// Recorded measurement window
+	if (RouteTime < BenchmarkMeasureSeconds)
+	{
+		RecordedFrameTimesMs.Add(DeltaSeconds * 1000.0f);
+	}
+
+	FVector PlayerPos(-1720.0f, -1200.0f, 92.0f);
+	FVector LookTarget(-250.0f, -960.0f, 165.0f);
+
+	if (RouteTime < 6.0f)
+	{
+		const float T = RouteTime / 6.0f;
+		PlayerPos = FMath::Lerp(FVector(-1720.0f, -1200.0f, 92.0f), FVector(-920.0f, -1080.0f, 92.0f), T);
+		LookTarget = FMath::Lerp(FVector(-650.0f, -1350.0f, 145.0f), FVector(-250.0f, -960.0f, 175.0f), T);
+	}
+	else if (RouteTime < 12.0f)
+	{
+		const float T = (RouteTime - 6.0f) / 6.0f;
+		PlayerPos = FMath::Lerp(FVector(-920.0f, -1080.0f, 92.0f), FVector(260.0f, -260.0f, 92.0f), T);
+		LookTarget = FMath::Lerp(FVector(-250.0f, -960.0f, 165.0f), FVector(650.0f, -40.0f, 120.0f), T);
+	}
+	else if (RouteTime < 18.0f)
+	{
+		const float T = (RouteTime - 12.0f) / 6.0f;
+		PlayerPos = FMath::Lerp(FVector(260.0f, -260.0f, 92.0f), FVector(380.0f, -150.0f, 92.0f), T);
+
+		// Drive ShowcaseWarden visibly through mixed amber/cyan/magenta lighting in Exchange
+		if (ShowcaseWarden && ShowcaseWarden->IsCombatAlive())
+		{
+			if (AGlasslineBotController* WBot = Cast<AGlasslineBotController>(ShowcaseWarden->GetController()))
+			{
+				WBot->SetActorTickEnabled(false);
+			}
+			const FVector BotStart(560.0f, -240.0f, 92.0f);
+			const FVector BotEnd(620.0f, 120.0f, 92.0f);
+			const FVector BotPos = FMath::Lerp(BotStart, BotEnd, T);
+			const FRotator BotRot = (PlayerPos - BotPos).Rotation();
+			ShowcaseWarden->SetActorLocationAndRotation(BotPos, FRotator(0.0f, BotRot.Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+			if (ShowcaseWarden->GetCharacterMovement())
+			{
+				ShowcaseWarden->GetCharacterMovement()->Velocity = (BotEnd - BotStart) / 6.0f;
+			}
+			ShowcaseWarden->BeginADS();
+			LookTarget = BotPos + FVector(0.0f, 0.0f, 45.0f);
+		}
+		else
+		{
+			LookTarget = FVector(650.0f, -60.0f, 130.0f);
+		}
+	}
+	else
+	{
+		const float T = FMath::Clamp((RouteTime - 18.0f) / 6.0f, 0.0f, 1.0f);
+		PlayerPos = FMath::Lerp(FVector(380.0f, -150.0f, 92.0f), FVector(460.0f, 120.0f, 92.0f), T);
+		LookTarget = FVector(750.0f, 0.0f, 105.0f);
+
+		if (RouteTime >= 18.2f && !bTriggeredADS)
+		{
+			bTriggeredADS = true;
+			HumanChar->BeginADS();
+		}
+		if (RouteTime >= 18.4f && RouteTime < 19.0f && BenchmarkShotsFired < 3)
+		{
+			if (HumanChar->FireWeaponOnce())
+			{
+				++BenchmarkShotsFired;
+			}
+		}
+		if (RouteTime >= 19.05f && !bTriggeredReload)
+		{
+			bTriggeredReload = true;
+			HumanChar->EndADS();
+			HumanChar->StartWeaponReload();
+		}
+	}
+
+	const FRotator AimRot = (LookTarget - (PlayerPos + FVector(0.0f, 0.0f, 64.0f))).Rotation();
+	HumanChar->SetActorLocationAndRotation(PlayerPos, FRotator(0.0f, AimRot.Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+	HumanPC->SetControlRotation(AimRot);
+
+	// Optional Proof Screenshots (kept completely off during pure profiling runs)
+	bool bRequestedProofShot = false;
+	if (!BenchmarkCaptureDir.IsEmpty())
+	{
+		if (!bCapturedEntrance && RouteTime >= 1.2f)
+		{
+			bCapturedEntrance = true;
+			bRequestedProofShot = true;
+			FScreenshotRequest::RequestScreenshot(BenchmarkCaptureDir / TEXT("01_StreetMarket_Entrance.png"), true, false);
+		}
+		if (!bCapturedBot && RouteTime >= 13.6f)
+		{
+			bCapturedBot = true;
+			bRequestedProofShot = true;
+			FScreenshotRequest::RequestScreenshot(BenchmarkCaptureDir / TEXT("02_MovingBot_MixedLight.png"), true, false);
+		}
+		if (!bCapturedReload && RouteTime >= 19.85f)
+		{
+			bCapturedReload = true;
+			bRequestedProofShot = true;
+			FScreenshotRequest::RequestScreenshot(BenchmarkCaptureDir / TEXT("03_Rifle_Reload_FP.png"), true, false);
+		}
+	}
+
+	if (!bRequestedProofShot && !BenchmarkVideoFramesDir.IsEmpty() && RouteTime >= 11.5f && RouteTime <= 21.5f)
+	{
+		VideoFrameAccumulator += DeltaSeconds;
+		if (VideoFrameAccumulator >= 0.10f)
+		{
+			VideoFrameAccumulator = 0.0f;
+			const FString FramePath = BenchmarkVideoFramesDir / FString::Printf(TEXT("frame_%04d.png"), VideoFrameCounter++);
+			FScreenshotRequest::RequestScreenshot(FramePath, false, false);
+		}
+	}
+
+	if (RouteTime >= BenchmarkMeasureSeconds)
+	{
+		WriteBenchmarkResultsAndExit();
+	}
+}
+
+void AGlasslineGameMode::WriteBenchmarkResultsAndExit()
+{
+	if (bBenchmarkWritten)
+	{
+		return;
+	}
+	bBenchmarkWritten = true;
+
+	if (RecordedFrameTimesMs.Num() == 0)
+	{
+		RecordedFrameTimesMs.Add(16.6667f);
+	}
+
+	TArray<float> Sorted = RecordedFrameTimesMs;
+	Sorted.Sort();
+
+	const int32 N = Sorted.Num();
+	const float MedianMs = Sorted[N / 2];
+	const int32 P95Idx = FMath::Clamp(FMath::FloorToInt(static_cast<float>(N - 1) * 0.95f), 0, N - 1);
+	const float P95Ms = Sorted[P95Idx];
+	const float MinMs = Sorted[0];
+	const float MaxMs = Sorted[N - 1];
+
+	double SumMs = 0.0;
+	for (float Ft : RecordedFrameTimesMs)
+	{
+		SumMs += Ft;
+	}
+	const float MeanMs = static_cast<float>(SumMs / static_cast<double>(N));
+	const float MedianFPS = (MedianMs > KINDA_SMALL_NUMBER) ? (1000.0f / MedianMs) : 0.0f;
+	const float MeanFPS = (MeanMs > KINDA_SMALL_NUMBER) ? (1000.0f / MeanMs) : 0.0f;
+
+	const FGlasslineRenderingDiagnostics Diag = UGlasslineGraphicsPresetLibrary::CollectRenderingDiagnostics();
+
+	UE_LOG(LogGlasslineBenchmark, Display,
+		TEXT("GLASSLINE_BENCHMARK_RESULT | %s | Samples=%d | MedianFPS=%.2f | MedianMs=%.3f | MeanFPS=%.2f | P95Ms=%.3f | MinMs=%.3f | MaxMs=%.3f"),
+		*Diag.ToDiagnosticSummary(), N, MedianFPS, MedianMs, MeanFPS, P95Ms, MinMs, MaxMs);
+
+	const FString OutDir = FPaths::GetPath(BenchmarkOutJsonPath);
+	IFileManager::Get().MakeDirectory(*OutDir, true);
+
+	const FString JsonText = FString::Printf(
+		TEXT("{\n")
+		TEXT("  \"scope\": \"2v2_Exchange_Visual_Benchmark\",\n")
+		TEXT("  \"preset\": \"%s\",\n")
+		TEXT("  \"outputResolution\": \"%dx%d\",\n")
+		TEXT("  \"screenPercentage\": %.2f,\n")
+		TEXT("  \"dynamicGlobalIlluminationMethod\": %d,\n")
+		TEXT("  \"reflectionMethod\": %d,\n")
+		TEXT("  \"lumenHardwareRayTracingCVar\": %d,\n")
+		TEXT("  \"rayTracingCVar\": %d,\n")
+		TEXT("  \"rhiSupportsRayTracing\": %s,\n")
+		TEXT("  \"runtimeRayTracingEnabled\": %s,\n")
+		TEXT("  \"virtualShadowMaps\": %s,\n")
+		TEXT("  \"naniteEnabled\": %s,\n")
+		TEXT("  \"rhiName\": \"%s\",\n")
+		TEXT("  \"rhiAdapter\": \"%s\",\n")
+		TEXT("  \"sampleCount\": %d,\n")
+		TEXT("  \"medianFPS\": %.2f,\n")
+		TEXT("  \"meanFPS\": %.2f,\n")
+		TEXT("  \"medianFrameTimeMs\": %.3f,\n")
+		TEXT("  \"p95FrameTimeMs\": %.3f,\n")
+		TEXT("  \"minFrameTimeMs\": %.3f,\n")
+		TEXT("  \"maxFrameTimeMs\": %.3f\n")
+		TEXT("}\n"),
+		*Diag.PresetName,
+		Diag.OutputResolution.X, Diag.OutputResolution.Y,
+		Diag.ScreenPercentage,
+		Diag.DynamicGlobalIlluminationMethod,
+		Diag.ReflectionMethod,
+		Diag.LumenHardwareRayTracingCVar,
+		Diag.RayTracingCVar,
+		Diag.bRHISupportsRayTracing ? TEXT("true") : TEXT("false"),
+		Diag.bIsRayTracingEnabledRuntime ? TEXT("true") : TEXT("false"),
+		Diag.bVirtualShadowMaps ? TEXT("true") : TEXT("false"),
+		Diag.bNaniteEnabled ? TEXT("true") : TEXT("false"),
+		*Diag.RHIName,
+		*Diag.RHIAdapterName.ReplaceQuotesWithEscapedQuotes(),
+		N, MedianFPS, MeanFPS, MedianMs, P95Ms, MinMs, MaxMs);
+
+	FFileHelper::SaveStringToFile(JsonText, *BenchmarkOutJsonPath);
+
+	FString CsvText = TEXT("FrameIndex,FrameTimeMs\n");
+	for (int32 i = 0; i < N; ++i)
+	{
+		CsvText += FString::Printf(TEXT("%d,%.4f\n"), i, RecordedFrameTimesMs[i]);
+	}
+	const FString CsvPath = FPaths::ChangeExtension(BenchmarkOutJsonPath, TEXT(".csv"));
+	FFileHelper::SaveStringToFile(CsvText, *CsvPath);
+
+	FPlatformMisc::RequestExit(false);
 }
 
 void AGlasslineGameMode::NotifyCharacterEliminated(AGlasslineCharacter* Victim)

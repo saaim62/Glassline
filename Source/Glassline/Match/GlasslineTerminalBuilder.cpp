@@ -247,9 +247,9 @@ void AGlasslineTerminalBuilder::EnsureExchangeGrayboxBuilt(UWorld* World)
 			FVector(0.0f, 0.0f, 2500.0f),
 			FRotator(-55.0f, 35.0f, 0.0f),
 			Params);
-		if (MoonLight && MoonLight->GetComponent())
+		if (MoonLight && MoonLight->GetLightComponent())
 		{
-			if (UDirectionalLightComponent* DirComp = Cast<UDirectionalLightComponent>(MoonLight->GetComponent()))
+			if (UDirectionalLightComponent* DirComp = Cast<UDirectionalLightComponent>(MoonLight->GetLightComponent()))
 			{
 				DirComp->SetIntensity(3.2f);
 				DirComp->SetLightColor(FLinearColor(0.72f, 0.84f, 1.0f));

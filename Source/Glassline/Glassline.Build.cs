@@ -24,7 +24,8 @@ public class Glassline : ModuleRules
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"ImageCore",
-			"RenderCore"
+			"RenderCore",
+			"RHI"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -37,7 +38,10 @@ public class Glassline : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(new string[]
 			{
-				"UnrealEd"
+				"UnrealEd",
+				"AssetTools",
+				"AssetRegistry",
+				"MaterialEditor"
 			});
 		}
 	}

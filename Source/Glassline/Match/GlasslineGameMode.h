@@ -4,6 +4,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "Contracts/GlasslineTypes.h"
 #include "Contracts/GlasslineMatchContract.h"
+#include "Core/GlasslineGraphicsPresets.h"
 #include "GlasslineGameMode.generated.h"
 
 class AGlasslineCharacter;
@@ -29,7 +30,8 @@ struct GLASSLINE_API FGlasslineParticipantSlot
 
 /**
  * Authoritative local match controller for Glassline (2v2 slice in Phase 2a, scalable to 5v5).
- * Drives FGlasslineRoundEvaluator, clean round resets, dropped relay spawns, and halftime swaps.
+ * Drives FGlasslineRoundEvaluator, clean round resets, dropped relay spawns, halftime swaps,
+ * and optional CLI-driven packaged benchmark profiling & proof capture.
  */
 UCLASS()
 class GLASSLINE_API AGlasslineGameMode : public AGameModeBase
@@ -68,6 +70,9 @@ private:
 	void EnsureParticipantsSpawned();
 	void ResetAndSetupRound();
 	void CleanupDroppedRelays();
+	void InitializeBenchmarkCLI();
+	void TickBenchmarkRoute(float DeltaSeconds);
+	void WriteBenchmarkResultsAndExit();
 
 	FGlasslineMatchRulesConfig RulesConfig;
 	FGlasslineRoundEvaluator RoundEvaluator;
@@ -85,4 +90,26 @@ private:
 	bool bPendingRelayActivation = false;
 	bool bPendingRelayDisable = false;
 	EGlasslineSiteId PendingSiteId = EGlasslineSiteId::Exchange;
+
+	// Optional CLI Benchmark & Proof Capture state (dormant in normal play)
+	bool bBenchmarkActive = false;
+	bool bBenchmarkPresetSpecified = false;
+	EGlasslineGraphicsPreset RequestedPreset = EGlasslineGraphicsPreset::Performance;
+	FString BenchmarkOutJsonPath;
+	FString BenchmarkCaptureDir;
+	FString BenchmarkVideoFramesDir;
+	float BenchmarkElapsed = 0.0f;
+	float BenchmarkWarmupSeconds = 8.0f;
+	float BenchmarkMeasureSeconds = 24.0f;
+	bool bBenchmarkAppliedRes = false;
+	bool bCapturedEntrance = false;
+	bool bCapturedBot = false;
+	bool bCapturedReload = false;
+	bool bTriggeredADS = false;
+	int32 BenchmarkShotsFired = 0;
+	bool bTriggeredReload = false;
+	bool bBenchmarkWritten = false;
+	float VideoFrameAccumulator = 0.0f;
+	int32 VideoFrameCounter = 0;
+	TArray<float> RecordedFrameTimesMs;
 };
