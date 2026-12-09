@@ -12,6 +12,7 @@ class UPointLightComponent;
 class USkeletalMeshComponent;
 class USoundBase;
 class UStaticMeshComponent;
+class UProceduralMeshComponent;
 class UGlasslineWeaponComponent;
 class AGlasslineRelaySite;
 
@@ -92,13 +93,19 @@ public:
 private:
 	void EnsureVisualAndAudioAssetsLoaded();
 	void RefreshActiveFirstPersonWeaponVisuals();
+	void SyncViewModelVisibility();
+	UPROPERTY(Transient)
+	TObjectPtr<UProceduralMeshComponent> SculptedWeapon;
+	EGlasslineWeaponId SculptedId = EGlasslineWeaponId::None;
+	bool bUseSculptedWeapon = false;
+	bool bCaptureAllowsViewModel = true;
 	void UpdateMovementSpeedLimits();
 	void UpdateTeamAppearance();
 	void UpdateThirdPersonAnimation(float DeltaSeconds);
 	void UpdateFirstPersonWeaponTransform(float DeltaSeconds);
 	void UpdateFirstPersonAnimation(float DeltaSeconds);
 	void UpdateReloadAudioAndFootsteps(float DeltaSeconds);
-	void PlaySoundCueSafe(USoundBase* Sound, const FVector& Location, float VolumeMultiplier = 1.0f);
+	void PlaySoundCueSafe(USoundBase* Sound, const FVector& Location, float VolumeMultiplier = 1.0f, float Pitch = 1.0f);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Glassline|Character", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UCameraComponent> FirstPersonCamera = nullptr;

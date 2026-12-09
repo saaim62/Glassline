@@ -130,6 +130,9 @@ struct GLASSLINE_API FGlasslineHUDState
 	bool bShowHitmarker = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
+	bool bSniperScope = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
 	bool bHitmarkerHeadshot = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")

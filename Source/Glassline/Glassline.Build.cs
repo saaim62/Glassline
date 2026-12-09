@@ -26,6 +26,7 @@ public class Glassline : ModuleRules
 			"ImageCore",
 			"Json",
 			"JsonUtilities",
+			"ProceduralMeshComponent",
 			"RenderCore",
 			"RHI"
 		});

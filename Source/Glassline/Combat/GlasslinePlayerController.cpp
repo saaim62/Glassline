@@ -57,6 +57,7 @@ void AGlasslinePlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::F2, IE_Pressed, this, &AGlasslinePlayerController::OnSelectKP9);
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AGlasslinePlayerController::OnTogglePause).bExecuteWhenPaused = true;
 	InputComponent->BindKey(EKeys::P, IE_Pressed, this, &AGlasslinePlayerController::OnTogglePause).bExecuteWhenPaused = true;
+	InputComponent->BindKey(EKeys::Right, IE_Pressed, this, &AGlasslinePlayerController::OnNextArena).bExecuteWhenPaused = true;
 	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AGlasslinePlayerController::OnMenuConfirm).bExecuteWhenPaused = true;
 	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AGlasslinePlayerController::OnScoreboardPressed);
 	InputComponent->BindKey(EKeys::Tab, IE_Released, this, &AGlasslinePlayerController::OnScoreboardReleased);
@@ -246,6 +247,7 @@ FGlasslineHUDState AGlasslinePlayerController::GetHUDState() const
 
 		if (const UGlasslineWeaponComponent* Weapon = Char->GetWeaponComponent())
 		{
+			State.bSniperScope = Char->IsCombatAlive() && Char->IsADS() && Weapon->GetDefinition().WeaponClass == EGlasslineWeaponClass::Sniper;
 			State.ActiveWeapon = Weapon->GetAmmoState();
 			State.ActiveWeaponDisplayName = Weapon->GetDefinition().DisplayName;
 			State.ReloadProgress = Weapon->GetReloadProgress();
@@ -587,10 +589,19 @@ void AGlasslinePlayerController::OnTogglePause()
 	}
 }
 
+void AGlasslinePlayerController::OnNextArena()
+{
+	const auto* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AGlasslineGameMode>() : nullptr;
+	if (!GM || (!GM->IsWaitingInMainMenu() && !bPauseMenuOpen)) { return; }
+	auto Settings = UGlasslineUserSettingsLibrary::Get();
+	Settings.PreferredArena = AGlasslineTerminalBuilder::GetNextArena(Settings.PreferredArena);
+	UGlasslineUserSettingsLibrary::SetAndSave(Settings,false,true);
+}
+
 void AGlasslinePlayerController::OnMenuConfirm()
 {
 	AGlasslineGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AGlasslineGameMode>() : nullptr;
-	if (GM && GM->IsWaitingInMainMenu())
+	if (GM && (GM->IsWaitingInMainMenu() || bPauseMenuOpen))
 	{
 		ExecuteUIAction(static_cast<uint8>(EGlasslineUIAction::MenuDeployMatch));
 		return;
@@ -690,9 +701,20 @@ void AGlasslinePlayerController::AdjustSettingAndSave(
 	}
 	if (bToggleWeapon)
 	{
-		S.PreferredPrimaryWeapon = (S.PreferredPrimaryWeapon == EGlasslineWeaponId::VX79_Kestrel)
-			? EGlasslineWeaponId::KP9_Viper
-			: EGlasslineWeaponId::VX79_Kestrel;
+		const auto& Armory = FGlasslineWeaponDefinition::GetArmory();
+		const int32 Current = Armory.IndexOfByPredicate([&S](const FGlasslineWeaponDefinition& Weapon)
+		{
+			return Weapon.WeaponEnumId == S.PreferredPrimaryWeapon;
+		});
+		for (int32 Offset = 1; Offset <= Armory.Num(); ++Offset)
+		{
+			const auto& Next = Armory[(Current + Offset) % Armory.Num()];
+			if (Next.Slot == EGlasslineWeaponSlot::Primary)
+			{
+				S.PreferredPrimaryWeapon = Next.WeaponEnumId;
+				break;
+			}
+		}
 	}
 
 	UGlasslineUserSettingsLibrary::SetAndSave(S, bCyclePreset || bCycleFPS, true);
@@ -783,11 +805,20 @@ void AGlasslinePlayerController::ExecuteUIAction(uint8 RawAction, EGlasslineWeap
 	case EGlasslineUIAction::SelectWeapon:
 		SelectLoadoutWeapon(WeaponId);
 		break;
-	case EGlasslineUIAction::MenuCycleArena:
-		if (GM && GM->IsWaitingInMainMenu())
+	case EGlasslineUIAction::SelectTerminal:
+	case EGlasslineUIAction::SelectFreightYard:
+	case EGlasslineUIAction::SelectCoolingWorks:
+	case EGlasslineUIAction::SelectSunbreakDistrict:
+		if (GM && (GM->IsWaitingInMainMenu() || bPauseMenuOpen))
 		{
 			FGlasslinePersistedSettings Updated = S;
-			Updated.PreferredArena = AGlasslineTerminalBuilder::GetNextArena(S.PreferredArena);
+			switch (Action)
+			{
+			case EGlasslineUIAction::SelectFreightYard: Updated.PreferredArena = EGlasslineArena::FreightYard; break;
+			case EGlasslineUIAction::SelectCoolingWorks: Updated.PreferredArena = EGlasslineArena::CoolingWorks; break;
+			case EGlasslineUIAction::SelectSunbreakDistrict: Updated.PreferredArena = EGlasslineArena::SunbreakDistrict; break;
+			default: Updated.PreferredArena = EGlasslineArena::Terminal; break;
+			}
 			UGlasslineUserSettingsLibrary::SetAndSave(Updated, false, true);
 		}
 		break;

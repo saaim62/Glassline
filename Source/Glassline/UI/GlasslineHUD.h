@@ -27,7 +27,10 @@ enum class EGlasslineUIAction : uint8
 	PauseMainMenu,
 	SelectWeapon,
 	ResultsRematch,
-	MenuCycleArena
+	SelectTerminal,
+	SelectFreightYard,
+	SelectCoolingWorks,
+	SelectSunbreakDistrict
 };
 
 USTRUCT()
@@ -61,6 +64,7 @@ private:
 	void DrawPanelBox(float X, float Y, float W, float H, const FLinearColor& Fill, const FLinearColor& Border);
 	void DrawActionButton(float X, float Y, float W, float H, const FString& Label, const FLinearColor& Accent, EGlasslineUIAction Action, bool bHighlighted = false, EGlasslineWeaponId WeaponId = EGlasslineWeaponId::None);
 
+	void DrawArenaPicker(const FGlasslineHUDState& State, float X, float Y, float Width);
 	void DrawMainMenuOverlay(const FGlasslineHUDState& State, float W, float H);
 	void DrawPauseMenuOverlay(const FGlasslineHUDState& State, float W, float H);
 	void DrawScoreboardOverlay(const FGlasslineHUDState& State, float W, float H);
@@ -70,5 +74,6 @@ private:
 	void DrawCombatIndicators(const FGlasslineHUDState& State, float W, float H);
 	void DrawKillfeedAndVitals(const FGlasslineHUDState& State, float W, float H);
 
+	FVector2D ButtonCanvasSize = FVector2D::ZeroVector;
 	TArray<FGlasslineUIButtonRect> ActiveButtons;
 };

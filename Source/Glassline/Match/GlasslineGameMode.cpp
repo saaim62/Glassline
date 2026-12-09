@@ -242,12 +242,17 @@ void AGlasslineGameMode::StartPlay()
 
 	InitializeBenchmarkCLI();
 
-	const int32 ArenaOption = FCString::Atoi(*UGameplayStatics::ParseOption(OptionsString, TEXT("GlasslineArena")));
-	if (ArenaOption >= 0 && ArenaOption <= static_cast<int32>(EGlasslineArena::SunbreakDistrict))
+	// Interactive launches honor the last map. Explicit travel overrides it;
+	// unattended benchmarks keep their fixed Terminal baseline.
+	ActiveArena = bSliceTestConfigured || bBenchmarkActive || GIsAutomationTesting || IsRunningCommandlet()
+		? EGlasslineArena::Terminal : UGlasslineUserSettingsLibrary::Get().PreferredArena;
+	const FString ArenaOptionText = UGameplayStatics::ParseOption(OptionsString, TEXT("GlasslineArena"));
+	int32 ArenaOption = INDEX_NONE;
+	if (!ArenaOptionText.IsEmpty() && LexTryParseString(ArenaOption, *ArenaOptionText) && ArenaOption >= 0 && ArenaOption <= static_cast<int32>(EGlasslineArena::SunbreakDistrict))
 	{
 		ActiveArena = static_cast<EGlasslineArena>(ArenaOption);
 	}
-	if (!AGlasslineTerminalBuilder::BuildAlternateArena(World, ActiveArena))
+	if (ActiveArena == EGlasslineArena::Terminal || !AGlasslineTerminalBuilder::BuildAlternateArena(World, ActiveArena))
 	{
 		ActiveArena = EGlasslineArena::Terminal;
 		AGlasslineTerminalBuilder::EnsureExchangeGrayboxBuilt(World);

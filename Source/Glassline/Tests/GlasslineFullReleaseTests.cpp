@@ -2,6 +2,8 @@
 
 #include "AI/GlasslineBotController.h"
 #include "Combat/GlasslineCharacter.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Combat/GlasslineWeaponComponent.h"
 #include "Contracts/GlasslineCombatContract.h"
 #include "Contracts/GlasslineMatchContract.h"
@@ -494,6 +496,41 @@ bool FGlasslineArmoryBalanceTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestEqual(TEXT("There are no duplicate ids"), Ids.Num(), Armory.Num());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FGlasslineArmoryViewModelTest,
+	"Glassline.Release.ArmoryViewModelSwap",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FGlasslineArmoryViewModelTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FTestWorldWrapper Wrapper;
+	if (!Wrapper.CreateTestWorld(EWorldType::Game)) { return false; }
+	UWorld* World = Wrapper.GetTestWorld();
+	AGlasslineCharacter* Character = World->SpawnActor<AGlasslineCharacter>();
+	if (!TestNotNull(TEXT("Spawn armory owner"), Character)) { Wrapper.DestroyTestWorld(true); return false; }
+	Character->ResetCharacterForRound(EGlasslineTeam::Runners,FTransform::Identity,false,TEXT("Armory"));
+	auto* Model = Character->FindComponentByClass<UProceduralMeshComponent>();
+	if (!TestNotNull(TEXT("First-person catalog mesh exists"), Model)) { Wrapper.DestroyTestWorld(true); return false; }
+	Character->SetSelectedPrimaryWeapon(EGlasslineWeaponId::M50_Titan);
+	TestTrue(TEXT("Titan is visibly equipped"), Model->IsVisible());
+	TestFalse(TEXT("Rifle does not render over Titan"), Character->GetFirstPersonRifleMesh()->IsVisible());
+	TestTrue(TEXT("Titan has a separate optical lens"), Model->GetProcMeshSection(3) != nullptr);
+	const auto* TitanBody = Model->GetProcMeshSection(0);
+	const double TitanLength = TitanBody ? TitanBody->SectionLocalBox.GetSize().X : 0;
+	TestTrue(TEXT("Heavy sniper has a full length chassis"), TitanLength > 110);
+	Character->SetSelectedPrimaryWeapon(EGlasslineWeaponId::S12_Bulwark);
+	TestTrue(TEXT("Same-slot shotgun replaces sniper"), Model->IsVisible() && !Model->GetProcMeshSection(3));
+	Character->SetSelectedSidearm(EGlasslineWeaponId::P45_Rook);
+	Character->RequestWeaponSwapSlot(EGlasslineWeaponSlot::Sidearm);
+	const auto* PistolBody = Model->GetProcMeshSection(0);
+	TestTrue(TEXT("Sidearm replaces the long gun"), PistolBody && PistolBody->SectionLocalBox.GetSize().X < 35);
+	Character->RequestWeaponSwapSlot(EGlasslineWeaponSlot::Primary);
+	TestEqual(TEXT("Primary restored after quick swap"), Character->GetWeaponComponent()->GetDefinition().WeaponEnumId,EGlasslineWeaponId::S12_Bulwark);
+	Wrapper.DestroyTestWorld(true);
 	return true;
 }
 
