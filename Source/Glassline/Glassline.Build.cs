@@ -24,6 +24,8 @@ public class Glassline : ModuleRules
 			"StateTreeModule",
 			"GameplayStateTreeModule",
 			"ImageCore",
+			"Json",
+			"JsonUtilities",
 			"RenderCore",
 			"RHI"
 		});

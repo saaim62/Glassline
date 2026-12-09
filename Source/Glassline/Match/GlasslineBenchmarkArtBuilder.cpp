@@ -292,6 +292,8 @@ namespace GlasslineArtInternal
 			Light->SpotLightComponent->SetOuterConeAngle(OuterCone);
 			Light->SpotLightComponent->SetCastShadows(bCastShadows);
 			Light->SpotLightComponent->bUseInverseSquaredFalloff = true;
+			Light->SpotLightComponent->MaxDrawDistance = 4800.0f;
+			Light->SpotLightComponent->MaxDistanceFadeRange = 800.0f;
 			Light->SetActorLabel(Label);
 		}
 		return Light;
@@ -321,6 +323,8 @@ namespace GlasslineArtInternal
 			Light->RectLightComponent->SetSourceWidth(SourceWidth);
 			Light->RectLightComponent->SetSourceHeight(SourceHeight);
 			Light->RectLightComponent->SetCastShadows(bCastShadows);
+			Light->RectLightComponent->MaxDrawDistance = 4800.0f;
+			Light->RectLightComponent->MaxDistanceFadeRange = 800.0f;
 			Light->SetActorLabel(Label);
 		}
 		return Light;
@@ -482,7 +486,7 @@ bool UGlasslineBenchmarkArtBuilder::ImportAllBenchmarkAssets()
 		}
 	}
 
-	// 5. 7 Procedural Tactical Audio WAVs
+	// 5. Procedural Tactical Audio WAVs (weapons, hitmarkers, relay alert, footsteps)
 	const TArray<FString> AudioFiles = {
 		TEXT("SFX_VX79_Fire.wav"),
 		TEXT("SFX_VX79_DryFire.wav"),
@@ -490,6 +494,11 @@ bool UGlasslineBenchmarkArtBuilder::ImportAllBenchmarkAssets()
 		TEXT("SFX_VX79_Reload_MagOut.wav"),
 		TEXT("SFX_VX79_Reload_MagIn.wav"),
 		TEXT("SFX_VX79_Reload_Bolt.wav"),
+		TEXT("SFX_KP9_Fire.wav"),
+		TEXT("SFX_S4_Fire.wav"),
+		TEXT("SFX_Hitmarker.wav"),
+		TEXT("SFX_Headshot.wav"),
+		TEXT("SFX_RelayAlert.wav"),
 		TEXT("SFX_Footstep_WetAsphalt.wav")
 	};
 	for (const FString& Wav : AudioFiles)
@@ -959,8 +968,8 @@ bool UGlasslineBenchmarkArtBuilder::BuildExchangeVisualBenchmarkWorld(UWorld* Wo
 	// 1. Solid Wet Asphalt Slab (top at exact Z=0, eliminating coplanar Z-fighting with sub-slab)
 	GlasslineArtInternal::SpawnMeshActor(
 		World, TEXT("Floor_TerminalWetAsphalt"), CubeMesh,
-		FVector(0.0f, 0.0f, -25.0f), FRotator::ZeroRotator,
-		FVector(94.0f, 74.0f, 0.5f),
+		FVector(0.0f, 200.0f, -25.0f), FRotator::ZeroRotator,
+		FVector(96.0f, 80.0f, 0.5f),
 		MatWetAsphalt, true, true);
 
 	// Raised concrete transit curb platform apron around Exchange Relay (Z: 0..20cm)
@@ -979,10 +988,10 @@ bool UGlasslineBenchmarkArtBuilder::BuildExchangeVisualBenchmarkWorld(UWorld* Wo
 			World, Label, CubeMesh, Loc, FRotator::ZeroRotator, SizeCm / 100.0f, Mat, true, true);
 	};
 
-	SpawnConcreteWall(TEXT("Wall_PerimeterNorth"), FVector(0.0f, -3550.0f, 270.0f), FVector(9200.0f, 120.0f, 540.0f), MatConcreteCast);
-	SpawnConcreteWall(TEXT("Wall_PerimeterSouth"), FVector(0.0f, 3550.0f, 270.0f), FVector(9200.0f, 120.0f, 540.0f), MatConcreteCast);
-	SpawnConcreteWall(TEXT("Wall_PerimeterWest"), FVector(-4550.0f, 0.0f, 270.0f), FVector(120.0f, 7000.0f, 540.0f), MatConcreteCast);
-	SpawnConcreteWall(TEXT("Wall_PerimeterEast"), FVector(4550.0f, 0.0f, 270.0f), FVector(120.0f, 7000.0f, 540.0f), MatConcreteCast);
+	SpawnConcreteWall(TEXT("Wall_PerimeterNorth"), FVector(0.0f, -3550.0f, 270.0f), FVector(9400.0f, 120.0f, 540.0f), MatConcreteCast);
+	SpawnConcreteWall(TEXT("Wall_PerimeterSouth"), FVector(0.0f, 3950.0f, 270.0f), FVector(9400.0f, 120.0f, 540.0f), MatConcreteCast);
+	SpawnConcreteWall(TEXT("Wall_PerimeterWest"), FVector(-4550.0f, 200.0f, 270.0f), FVector(120.0f, 7600.0f, 540.0f), MatConcreteCast);
+	SpawnConcreteWall(TEXT("Wall_PerimeterEast"), FVector(4550.0f, 200.0f, 270.0f), FVector(120.0f, 7600.0f, 540.0f), MatConcreteCast);
 
 	SpawnConcreteWall(TEXT("Cover_RunnerSpawnShield"), FVector(-2550.0f, 0.0f, 180.0f), FVector(140.0f, 1200.0f, 360.0f), MatConcreteFacade);
 	SpawnConcreteWall(TEXT("Cover_WardenSpawnShield"), FVector(2450.0f, 0.0f, 180.0f), FVector(140.0f, 1300.0f, 360.0f), MatConcreteFacade);
@@ -1138,6 +1147,97 @@ bool UGlasslineBenchmarkArtBuilder::BuildExchangeVisualBenchmarkWorld(UWorld* Wo
 		GlasslineArtInternal::SpawnMeshActor(World, TEXT("Service_RailFence"), SubwayFence, FVector(-250.0f, 750.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.0f), nullptr, true, true);
 	}
 
+	// 6B. SITE B: ARRAY (Elevated Relay Platform at Z=140cm), SKYBRIDGE & MAINTENANCE TUNNEL
+	{
+		auto SpawnPBRBlockRot = [&](const FString& Label, const FVector& Loc, const FVector& SizeCm, const FRotator& Rot, UMaterialInterface* Mat)
+		{
+			GlasslineArtInternal::SpawnMeshActor(World, Label, CubeMesh, Loc, Rot, SizeCm / 100.0f, Mat, true, true);
+		};
+
+		// Array Deck + Apron + 2 Walkable 14-deg Steel/Concrete Ramps (West & East)
+		SpawnPBRBlockRot(TEXT("Array_ElevatedDeck"), FVector(750.0f, 2450.0f, 70.0f), FVector(1500.0f, 1100.0f, 140.0f), FRotator::ZeroRotator, MatConcreteFacade);
+		SpawnPBRBlockRot(TEXT("Array_RelayApron"), FVector(750.0f, 2450.0f, 142.5f), FVector(340.0f, 340.0f, 5.0f), FRotator::ZeroRotator, MatDarkSteel);
+		SpawnPBRBlockRot(TEXT("Array_RampWest"), FVector(-280.0f, 2450.0f, 52.0f), FVector(610.0f, 380.0f, 44.0f), FRotator(14.04f, 0.0f, 0.0f), MatBrushedMetal);
+		SpawnPBRBlockRot(TEXT("Array_RampEast"), FVector(1780.0f, 2450.0f, 52.0f), FVector(610.0f, 380.0f, 44.0f), FRotator(-14.04f, 0.0f, 0.0f), MatBrushedMetal);
+
+		// Array Server Racks, Utility Cabinets, Cargo & Safety Balustrades
+		SpawnPBRBlockRot(TEXT("Array_ServerRack_NW"), FVector(420.0f, 2180.0f, 235.0f), FVector(160.0f, 180.0f, 190.0f), FRotator::ZeroRotator, MatDarkSteel);
+		SpawnPBRBlockRot(TEXT("Array_ServerRack_SE"), FVector(1080.0f, 2720.0f, 235.0f), FVector(160.0f, 180.0f, 190.0f), FRotator::ZeroRotator, MatDarkSteel);
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("Array_ControlPanel_NW"), SubwayControlPanel, FVector(420.0f, 2295.0f, 140.0f), FRotator::ZeroRotator, FVector(1.0f), nullptr, false, true);
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("Array_UtilityBox_NE"), UtilityBoxMesh, FVector(1340.0f, 2060.0f, 140.0f), FRotator(0.0f, 180.0f, 0.0f), FVector(1.1f), nullptr, true, true);
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("Array_Barrier_SW"), BarrierMesh, FVector(210.0f, 2820.0f, 140.0f), FRotator::ZeroRotator, FVector(1.0f), nullptr, true, true);
+		if (SubwayFence)
+		{
+			GlasslineArtInternal::SpawnMeshActor(World, TEXT("Array_Balustrade_S"), SubwayFence, FVector(750.0f, 2970.0f, 140.0f), FRotator::ZeroRotator, FVector(1.5f, 1.0f, 1.0f), nullptr, true, true);
+			GlasslineArtInternal::SpawnMeshActor(World, TEXT("Array_Balustrade_N"), SubwayFence, FVector(1220.0f, 1920.0f, 140.0f), FRotator::ZeroRotator, FVector(1.0f), nullptr, true, true);
+		}
+		if (AStaticMeshActor* ArraySign = GlasslineArtInternal::SpawnMeshActor(
+			World, TEXT("Array_TransitSign_Hero"), TransitSignMesh,
+			FVector(750.0f, 2100.0f, 430.0f), FRotator(0.0f, 0.0f, 0.0f), FVector(1.0f), nullptr, false, false))
+		{
+			GlasslineArtInternal::ApplyMaterialSlotsByName(ArraySign, SignSlotMap);
+		}
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("Array_HangingLight_Center"), CagedLightMesh, FVector(750.0f, 2450.0f, 495.0f), FRotator::ZeroRotator, FVector(1.0f), nullptr, false, false);
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("Array_Airduct_Overhead"), AirductMesh, FVector(750.0f, 2550.0f, 540.0f), FRotator::ZeroRotator, FVector(1.0f), nullptr, false, false);
+
+		// Skybridge Elevated Crossover + Mid Ramp + Cover Breaks + Glass Balustrade
+		SpawnPBRBlockRot(TEXT("Skybridge_Deck"), FVector(650.0f, 1515.0f, 70.0f), FVector(380.0f, 800.0f, 140.0f), FRotator::ZeroRotator, MatBrushedMetal);
+		SpawnPBRBlockRot(TEXT("Skybridge_MidRamp"), FVector(200.0f, 1280.0f, 52.0f), FVector(590.0f, 340.0f, 44.0f), FRotator(14.04f, 0.0f, 0.0f), MatBrushedMetal);
+		SpawnPBRBlockRot(TEXT("Skybridge_Cover_01"), FVector(515.0f, 1460.0f, 225.0f), FVector(90.0f, 90.0f, 170.0f), FRotator::ZeroRotator, MatDarkSteel);
+		SpawnPBRBlockRot(TEXT("Skybridge_Cover_02"), FVector(785.0f, 1700.0f, 225.0f), FVector(90.0f, 90.0f, 170.0f), FRotator::ZeroRotator, MatDarkSteel);
+		if (SubwayFence)
+		{
+			GlasslineArtInternal::SpawnMeshActor(World, TEXT("Skybridge_Rail_E"), SubwayFence, FVector(835.0f, 1550.0f, 140.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.3f, 1.0f, 1.0f), nullptr, true, true);
+		}
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("Skybridge_HangingLight"), CagedLightMesh, FVector(650.0f, 1520.0f, 470.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.0f), nullptr, false, false);
+
+		// Maintenance Tunnel (Sheltered Lower Rotation)
+		SpawnConcreteWall(TEXT("Maintenance_WallDividerW"), FVector(-2050.0f, 2000.0f, 190.0f), FVector(1000.0f, 120.0f, 380.0f), MatConcreteChipped);
+		SpawnConcreteWall(TEXT("Maintenance_WallDividerE"), FVector(-600.0f, 2000.0f, 190.0f), FVector(1100.0f, 120.0f, 380.0f), MatConcreteChipped);
+		for (int32 Bay = 0; Bay < 4; ++Bay)
+		{
+			const float TunX = -2250.0f + Bay * 480.0f;
+			if (SubwayWallPlane)
+			{
+				GlasslineArtInternal::SpawnMeshActor(World, FString::Printf(TEXT("Maintenance_WallClad_%02d"), Bay), SubwayWallPlane,
+					FVector(TunX, 3450.0f, 0.0f), FRotator(0.0f, 180.0f, 0.0f), FVector(1.0f), MatConcreteCast, false, false);
+			}
+			if (SubwaySupport)
+			{
+				GlasslineArtInternal::SpawnMeshActor(World, FString::Printf(TEXT("Maintenance_Rib_%02d"), Bay), SubwaySupport,
+					FVector(TunX, 2090.0f, 0.0f), FRotator(0.0f, 180.0f, 0.0f), FVector(1.0f), nullptr, false, false);
+			}
+			GlasslineArtInternal::SpawnMeshActor(World, FString::Printf(TEXT("Maintenance_Galogen_%02d"), Bay), SubwayLightGalogen,
+				FVector(TunX, 2650.0f, 410.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.0f), nullptr, false, false);
+			GlasslineArtInternal::SpawnMeshActor(World, FString::Printf(TEXT("Maintenance_Wire_%02d"), Bay), SubwayWire,
+				FVector(TunX, 2400.0f, 445.0f), FRotator::ZeroRotator, FVector(1.0f), nullptr, false, false);
+		}
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("Maintenance_Door_01"), SubwayDoor, FVector(-1720.0f, 2065.0f, 0.0f), FRotator(0.0f, 180.0f, 0.0f), FVector(1.0f), nullptr, false, false);
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("Maintenance_ElecPanel"), SubwayElecPanel, FVector(-950.0f, 2070.0f, 110.0f), FRotator(0.0f, 180.0f, 0.0f), FVector(1.0f), nullptr, false, false);
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("Maintenance_Barrier_Cover"), BarrierMesh, FVector(-1120.0f, 2720.0f, 0.0f), FRotator(0.0f, 80.0f, 0.0f), FVector(1.0f), nullptr, true, true);
+
+		// Enclosed Industrial Night Transit Roof Trusses (prevents open void sky while preserving moonlight slots)
+		for (int32 TrussX = -3000; TrussX <= 3000; TrussX += 1000)
+		{
+			GlasslineArtInternal::SpawnMeshActor(World, FString::Printf(TEXT("Terminal_RoofTruss_%d"), TrussX), CubeMesh,
+				FVector(static_cast<float>(TrussX), 200.0f, 580.0f), FRotator::ZeroRotator, FVector(0.65f, 76.0f, 0.45f), MatDarkSteel, false, false);
+		}
+		for (int32 BeamY : {-1200, 0, 1200, 2450})
+		{
+			GlasslineArtInternal::SpawnMeshActor(World, FString::Printf(TEXT("Terminal_SpineBeam_%d"), BeamY), CubeMesh,
+				FVector(0.0f, static_cast<float>(BeamY), 555.0f), FRotator::ZeroRotator, FVector(88.0f, 0.55f, 0.40f), MatDarkSteel, false, false);
+		}
+
+		// Dressed 5v5 Runner West & Warden East Spawn Concourses (turnstiles tucked cleanly along perimeter sides)
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("RunnerSpawn_Turnstiles"), TurnstileFullMesh, FVector(-3950.0f, -1350.0f, 0.0f), FRotator::ZeroRotator, FVector(1.0f), nullptr, true, true);
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("RunnerSpawn_TicketKiosk"), TicketVendingMesh, FVector(-3950.0f, -650.0f, 0.0f), FRotator(0.0f, 90.0f, 0.0f), FVector(1.0f), nullptr, true, true);
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("RunnerSpawn_InfoStand"), InfoStandMesh, FVector(-3100.0f, 650.0f, 0.0f), FRotator(0.0f, 35.0f, 0.0f), FVector(1.0f), nullptr, true, true);
+
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("WardenSpawn_Turnstiles"), TurnstileFullMesh, FVector(3900.0f, 1350.0f, 0.0f), FRotator(0.0f, 180.0f, 0.0f), FVector(1.0f), nullptr, true, true);
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("WardenSpawn_TicketKiosk"), TicketVendingMesh, FVector(3900.0f, 650.0f, 0.0f), FRotator(0.0f, -90.0f, 0.0f), FVector(1.0f), nullptr, true, true);
+		GlasslineArtInternal::SpawnMeshActor(World, TEXT("WardenSpawn_HelpPoint"), HelpPointMesh, FVector(3050.0f, -620.0f, 0.0f), FRotator(0.0f, -45.0f, 0.0f), FVector(1.0f), nullptr, false, true);
+	}
+
 	// 7. Wear, Leak & Puddle Decals where wear naturally occurs (edges, stalls, threshold, cargo cages, relay apron)
 	UMaterialInterface* DirtDecals[4] = {
 		LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ModularSubwayTunnels/Materials/Decals/MI_Dirt_1.MI_Dirt_1")),
@@ -1184,15 +1284,26 @@ bool UGlasslineBenchmarkArtBuilder::BuildExchangeVisualBenchmarkWorld(UWorld* Wo
 	{
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AGlasslineRelaySite* RelaySite = World->SpawnActor<AGlasslineRelaySite>(
+		AGlasslineRelaySite* RelaySiteA = World->SpawnActor<AGlasslineRelaySite>(
 			AGlasslineRelaySite::StaticClass(),
 			AGlasslineTerminalBuilder::GetExchangeSiteLocation(),
 			FRotator::ZeroRotator,
 			Params);
-		if (RelaySite)
+		if (RelaySiteA)
 		{
-			RelaySite->ConfigureSite(EGlasslineSiteId::Exchange, 3.0f, 4.0f);
-			RelaySite->SetActorLabel(TEXT("SiteA_Exchange_Relay"));
+			RelaySiteA->ConfigureSite(EGlasslineSiteId::Exchange, 3.0f, 4.0f);
+			RelaySiteA->SetActorLabel(TEXT("SiteA_Exchange_Relay"));
+		}
+
+		AGlasslineRelaySite* RelaySiteB = World->SpawnActor<AGlasslineRelaySite>(
+			AGlasslineRelaySite::StaticClass(),
+			AGlasslineTerminalBuilder::GetArraySiteLocation(),
+			FRotator::ZeroRotator,
+			Params);
+		if (RelaySiteB)
+		{
+			RelaySiteB->ConfigureSite(EGlasslineSiteId::Array, 3.0f, 4.0f);
+			RelaySiteB->SetActorLabel(TEXT("SiteB_Array_Relay"));
 		}
 
 		const TArray<FTransform> RunnerSpawns = AGlasslineTerminalBuilder::GetRunnerSpawnTransforms();
@@ -1317,6 +1428,28 @@ bool UGlasslineBenchmarkArtBuilder::BuildExchangeVisualBenchmarkWorld(UWorld* Wo
 			World, TEXT("Light_SpawnKey_Warden"),
 			FVector(3300.0f, 0.0f, 410.0f), FRotator(-85.0f, 0.0f, 0.0f),
 			FLinearColor(0.95f, 0.85f, 0.72f), 8500.0f, 1600.0f, 38.0f, 72.0f, false);
+
+		// Site B: Array & Skybridge & Maintenance Tunnel lights
+		GlasslineArtInternal::SpawnFixtureSpotLight(
+			World, TEXT("Light_Fixture_ArrayHero"),
+			FVector(750.0f, 2450.0f, 455.0f), FRotator(-90.0f, 0.0f, 0.0f),
+			FLinearColor(0.84f, 0.93f, 1.0f), 14500.0f, 1650.0f, 34.0f, 72.0f, true);
+		GlasslineArtInternal::SpawnFixtureRectLight(
+			World, TEXT("Light_Fixture_ArraySign_Cyan"),
+			FVector(750.0f, 2100.0f, 420.0f), FRotator(-75.0f, 90.0f, 0.0f),
+			FLinearColor(0.18f, 0.84f, 1.0f), 7500.0f, 1250.0f, 320.0f, 45.0f, false);
+		GlasslineArtInternal::SpawnFixtureSpotLight(
+			World, TEXT("Light_Fixture_Skybridge"),
+			FVector(650.0f, 1520.0f, 440.0f), FRotator(-90.0f, 0.0f, 0.0f),
+			FLinearColor(0.95f, 0.72f, 0.34f), 8500.0f, 1300.0f, 32.0f, 68.0f, false);
+		GlasslineArtInternal::SpawnFixtureSpotLight(
+			World, TEXT("Light_Fixture_MaintenanceW"),
+			FVector(-1850.0f, 2650.0f, 390.0f), FRotator(-88.0f, 0.0f, 0.0f),
+			FLinearColor(0.95f, 0.68f, 0.30f), 7200.0f, 1200.0f, 35.0f, 72.0f, false);
+		GlasslineArtInternal::SpawnFixtureSpotLight(
+			World, TEXT("Light_Fixture_MaintenanceE"),
+			FVector(-850.0f, 2550.0f, 390.0f), FRotator(-88.0f, 0.0f, 0.0f),
+			FLinearColor(0.24f, 0.84f, 1.0f), 7200.0f, 1200.0f, 35.0f, 72.0f, false);
 	}
 
 	// 10. NavMesh Bounds Volume & synchronous rebuild
@@ -1334,13 +1467,13 @@ bool UGlasslineBenchmarkArtBuilder::BuildExchangeVisualBenchmarkWorld(UWorld* Wo
 		FActorSpawnParameters NavParams;
 		NavParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		ANavMeshBoundsVolume* NavVolume = World->SpawnActor<ANavMeshBoundsVolume>(
-			ANavMeshBoundsVolume::StaticClass(), FVector(0.0f, 0.0f, 300.0f), FRotator::ZeroRotator, NavParams);
+			ANavMeshBoundsVolume::StaticClass(), FVector(0.0f, 200.0f, 320.0f), FRotator::ZeroRotator, NavParams);
 		if (NavVolume)
 		{
 			UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>();
-			CubeBuilder->X = 9400.0f;
-			CubeBuilder->Y = 7400.0f;
-			CubeBuilder->Z = 1600.0f;
+			CubeBuilder->X = 9600.0f;
+			CubeBuilder->Y = 8200.0f;
+			CubeBuilder->Z = 1800.0f;
 			UActorFactory::CreateBrushForVolumeActor(NavVolume, CubeBuilder);
 			NavVolume->ReregisterAllComponents();
 			NavVolume->SetActorLabel(TEXT("NavMeshBounds_Terminal"));
@@ -1414,13 +1547,6 @@ bool UGlasslineBenchmarkArtBuilder::ExportWeaponReferenceFBXs()
 bool UGlasslineBenchmarkArtBuilder::ImportCyberRifleSkeletalMesh()
 {
 	const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-	const FString FbxFile = ProjectDir / TEXT("ArtSource/Exports/Bespoke/SKM_VX79_CyberRifle.fbx");
-	if (!FPaths::FileExists(FbxFile))
-	{
-		UE_LOG(LogGlasslineArtBuilder, Error, TEXT("Missing bespoke rifle FBX: %s"), *FbxFile);
-		return false;
-	}
-
 	USkeleton* WeaponSkel = LoadObject<USkeleton>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Meshes/Weapon/SK_Weapon_Full.SK_Weapon_Full"));
 	if (!WeaponSkel)
 	{
@@ -1428,86 +1554,122 @@ bool UGlasslineBenchmarkArtBuilder::ImportCyberRifleSkeletalMesh()
 		return false;
 	}
 
-	UFbxFactory* FbxFactory = NewObject<UFbxFactory>();
-	FbxFactory->AddToRoot();
-	FbxFactory->SetDetectImportTypeOnImport(false);
-	if (FbxFactory->ImportUI)
-	{
-		FbxFactory->ImportUI->bAutomatedImportShouldDetectType = false;
-		FbxFactory->ImportUI->bImportAsSkeletal = true;
-		FbxFactory->ImportUI->bImportMesh = true;
-		FbxFactory->ImportUI->bImportAnimations = false;
-		FbxFactory->ImportUI->bImportMaterials = false;
-		FbxFactory->ImportUI->bImportTextures = false;
-		FbxFactory->ImportUI->bCreatePhysicsAsset = false;
-		FbxFactory->ImportUI->bOverrideFullName = true;
-		FbxFactory->ImportUI->MeshTypeToImport = FBXIT_SkeletalMesh;
-		FbxFactory->ImportUI->Skeleton = WeaponSkel;
-	}
-
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
-	UAutomatedAssetImportData* ImportData = NewObject<UAutomatedAssetImportData>();
-	ImportData->bReplaceExisting = true;
-	ImportData->DestinationPath = TEXT("/Game/Glassline/Weapons");
-	ImportData->Filenames.Add(FbxFile);
-	ImportData->Factory = FbxFactory;
-
-	const TArray<UObject*> Imported = AssetTools.ImportAssetsAutomated(ImportData);
-	FbxFactory->RemoveFromRoot();
-
-	USkeletalMesh* ImportedRifle = nullptr;
-	for (UObject* Obj : Imported)
-	{
-		if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Obj))
-		{
-			ImportedRifle = SkelMesh;
-			break;
-		}
-	}
-
-	if (!ImportedRifle)
-	{
-		ImportedRifle = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Glassline/Weapons/SKM_VX79_CyberRifle.SKM_VX79_CyberRifle"));
-	}
-	if (!ImportedRifle)
-	{
-		UE_LOG(LogGlasslineArtBuilder, Error, TEXT("Failed to import SKM_VX79_CyberRifle from %s"), *FbxFile);
-		return false;
-	}
-
 	UMaterialInterface* MatWraithGun = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Materials/M_Wraith_Gun.M_Wraith_Gun"));
+	UMaterialInterface* MatWraithGunLunarOps = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Skins/LunarOps/Materials/M_Wraith_Gun_LunarOps.M_Wraith_Gun_LunarOps"));
+	UMaterialInterface* MatBrushedMetal = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Glassline/Environment/Materials/MI_Brushed_Metal.MI_Brushed_Metal"));
 	UMaterialInterface* MatDarkSteel = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Glassline/Environment/Materials/MI_Dark_Steel.MI_Dark_Steel"));
 	UMaterialInterface* MatEmitCyan = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Glassline/Environment/Materials/MI_Emissive_Cyan.MI_Emissive_Cyan"));
+	UMaterialInterface* MatEmitAmber = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Glassline/Environment/Materials/MI_Emissive_Amber.MI_Emissive_Amber"));
 	UMaterialInterface* MatGlass = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Glassline/Environment/Materials/M_Glassline_ArchitecturalGlass.M_Glassline_ArchitecturalGlass"));
 
-	TArray<FSkeletalMaterial>& Mats = ImportedRifle->GetMaterials();
-	for (FSkeletalMaterial& MatSlot : Mats)
+	const TArray<FString> WeaponNames = {
+		TEXT("SKM_VX79_CyberRifle"),
+		TEXT("SKM_KP9_CyberSMG"),
+		TEXT("SKM_S4_CyberSidearm")
+	};
+
+	bool bAllSucceeded = true;
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+
+	for (const FString& WepName : WeaponNames)
 	{
-		const FString SlotStr = MatSlot.MaterialSlotName.ToString();
-		if (SlotStr.Contains(TEXT("Wraith")))
+		const FString FbxFile = ProjectDir / FString::Printf(TEXT("ArtSource/Exports/Bespoke/%s.fbx"), *WepName);
+		if (!FPaths::FileExists(FbxFile))
 		{
-			if (MatWraithGun) { MatSlot.MaterialInterface = MatWraithGun; }
+			UE_LOG(LogGlasslineArtBuilder, Error, TEXT("Missing bespoke weapon FBX: %s"), *FbxFile);
+			bAllSucceeded = false;
+			continue;
 		}
-		else if (SlotStr.Contains(TEXT("Emissive")) || SlotStr.Contains(TEXT("Cyan")))
+
+		UFbxFactory* FbxFactory = NewObject<UFbxFactory>();
+		FbxFactory->AddToRoot();
+		FbxFactory->SetDetectImportTypeOnImport(false);
+		if (FbxFactory->ImportUI)
 		{
-			if (MatEmitCyan) { MatSlot.MaterialInterface = MatEmitCyan; }
+			FbxFactory->ImportUI->bAutomatedImportShouldDetectType = false;
+			FbxFactory->ImportUI->bImportAsSkeletal = true;
+			FbxFactory->ImportUI->bImportMesh = true;
+			FbxFactory->ImportUI->bImportAnimations = false;
+			FbxFactory->ImportUI->bImportMaterials = false;
+			FbxFactory->ImportUI->bImportTextures = false;
+			FbxFactory->ImportUI->bCreatePhysicsAsset = false;
+			FbxFactory->ImportUI->bOverrideFullName = true;
+			FbxFactory->ImportUI->MeshTypeToImport = FBXIT_SkeletalMesh;
+			FbxFactory->ImportUI->Skeleton = WeaponSkel;
 		}
-		else if (SlotStr.Contains(TEXT("Glass")))
+
+		UAutomatedAssetImportData* ImportData = NewObject<UAutomatedAssetImportData>();
+		ImportData->bReplaceExisting = true;
+		ImportData->DestinationPath = TEXT("/Game/Glassline/Weapons");
+		ImportData->Filenames.Add(FbxFile);
+		ImportData->Factory = FbxFactory;
+
+		const TArray<UObject*> Imported = AssetTools.ImportAssetsAutomated(ImportData);
+		FbxFactory->RemoveFromRoot();
+
+		USkeletalMesh* ImportedWeapon = nullptr;
+		for (UObject* Obj : Imported)
 		{
-			if (MatGlass) { MatSlot.MaterialInterface = MatGlass; }
+			if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Obj))
+			{
+				ImportedWeapon = SkelMesh;
+				break;
+			}
 		}
-		else
+
+		if (!ImportedWeapon)
 		{
-			if (MatDarkSteel) { MatSlot.MaterialInterface = MatDarkSteel; }
+			ImportedWeapon = LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("/Game/Glassline/Weapons/%s.%s"), *WepName, *WepName));
 		}
-		UE_LOG(LogGlasslineArtBuilder, Display, TEXT("CyberRifle slot '%s' -> %s"),
-			*SlotStr, MatSlot.MaterialInterface ? *MatSlot.MaterialInterface->GetPathName() : TEXT("null"));
+		if (!ImportedWeapon)
+		{
+			UE_LOG(LogGlasslineArtBuilder, Error, TEXT("Failed to import %s from %s"), *WepName, *FbxFile);
+			bAllSucceeded = false;
+			continue;
+		}
+
+		TArray<FSkeletalMaterial>& Mats = ImportedWeapon->GetMaterials();
+		for (FSkeletalMaterial& MatSlot : Mats)
+		{
+			const FString SlotStr = MatSlot.MaterialSlotName.ToString();
+			if (SlotStr.Contains(TEXT("LunarOps")))
+			{
+				if (MatWraithGunLunarOps) { MatSlot.MaterialInterface = MatWraithGunLunarOps; }
+			}
+			else if (SlotStr.Contains(TEXT("Wraith")))
+			{
+				if (MatWraithGun) { MatSlot.MaterialInterface = MatWraithGun; }
+			}
+			else if (SlotStr.Contains(TEXT("Amber")))
+			{
+				if (MatEmitAmber) { MatSlot.MaterialInterface = MatEmitAmber; }
+			}
+			else if (SlotStr.Contains(TEXT("Emissive")) || SlotStr.Contains(TEXT("Cyan")))
+			{
+				if (MatEmitCyan) { MatSlot.MaterialInterface = MatEmitCyan; }
+			}
+			else if (SlotStr.Contains(TEXT("Glass")))
+			{
+				if (MatGlass) { MatSlot.MaterialInterface = MatGlass; }
+			}
+			else if (SlotStr.Contains(TEXT("Brushed")))
+			{
+				if (MatBrushedMetal) { MatSlot.MaterialInterface = MatBrushedMetal; }
+			}
+			else
+			{
+				if (MatDarkSteel) { MatSlot.MaterialInterface = MatDarkSteel; }
+			}
+			UE_LOG(LogGlasslineArtBuilder, Display, TEXT("%s slot '%s' -> %s"),
+				*WepName, *SlotStr, MatSlot.MaterialInterface ? *MatSlot.MaterialInterface->GetPathName() : TEXT("null"));
+		}
+
+		ImportedWeapon->SetSkeleton(WeaponSkel);
+		ImportedWeapon->PostEditChange();
+		GlasslineArtInternal::SavePackageObject(ImportedWeapon);
 	}
 
-	ImportedRifle->SetSkeleton(WeaponSkel);
-	ImportedRifle->PostEditChange();
-	GlasslineArtInternal::SavePackageObject(ImportedRifle);
-	return true;
+	return bAllSucceeded;
 }
 
 #endif // WITH_EDITOR

@@ -44,6 +44,8 @@ private:
 	int32 BaseSeed = 1337;
 	int32 RoleSlotIndex = 0;
 	EGlasslineDifficultyPreset DifficultyPreset = EGlasslineDifficultyPreset::Standard;
+	EGlasslineBotRole AssignedRole = EGlasslineBotRole::EscortEntry;
+	EGlasslineSiteId AssignedSite = EGlasslineSiteId::Exchange;
 
 	float ReactionDelaySeconds = 0.26f;
 	float AimErrorDegrees = 2.2f;
@@ -61,6 +63,12 @@ private:
 	TArray<FVector> TacticalRouteWaypoints;
 	int32 TacticalWaypointIndex = 0;
 	FVector GuardPostLocation = FVector::ZeroVector;
+
+	// Cached NavMesh path (avoids synchronous pathfind every tick per bot)
+	TArray<FVector> CachedPathPoints;
+	FVector CachedPathGoal = FVector(FLT_MAX, FLT_MAX, FLT_MAX);
+	float PathRequeryCooldown = 0.0f;
+	float DroppedRecoveryTimer = 0.0f;
 
 	float UnstuckSampleTimer = 0.0f;
 	FVector LastSampleLocation = FVector::ZeroVector;

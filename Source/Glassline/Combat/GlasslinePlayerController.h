@@ -30,6 +30,10 @@ public:
 	void AssignRoundCharacter(AGlasslineCharacter* InCharacter);
 	bool IsScoreboardHeld() const { return bScoreboardHeld; }
 
+	void NotifyDealtDamage(bool bWasHeadshot, bool bEliminated);
+	void NotifyTookDamage(const FVector& HitLocation, AActor* InstigatorActor);
+	void ExecuteUIAction(uint8 RawAction);
+
 private:
 	void OnMoveForward(float Value);
 	void OnMoveRight(float Value);
@@ -49,14 +53,27 @@ private:
 	void OnInteractReleased();
 	void OnSelectPrimary();
 	void OnSelectSidearm();
+	void OnQuickSwap();
+	void OnToggleLoadout();
+	void OnSelectVX79();
+	void OnSelectKP9();
+	void OnTogglePause();
+	void OnMenuConfirm();
 	void OnScoreboardPressed();
 	void OnScoreboardReleased();
 
+	void AdjustSettingAndSave(float DeltaSens, float DeltaFov, float DeltaVol, bool bCyclePreset, bool bCycleFPS, bool bCycleDiff, bool bToggleTeam, bool bToggleWeapon);
 	void UpdateSpectatorTarget();
 
 	TWeakObjectPtr<AGlasslineCharacter> OwnedCombatCharacter;
 	FOnGlasslineHUDStateChanged HUDStateChangedDelegate;
 	bool bFiringHeld = false;
 	bool bScoreboardHeld = false;
+	bool bPauseMenuOpen = false;
+	bool bLoadoutPanelOpen = false;
+	float HitmarkerRemaining = 0.0f;
+	bool bHitmarkerHeadshot = false;
+	float DamageFlashAlpha = 0.0f;
+	float DamageDirectionAngleDeg = 0.0f;
 	FString SpectatedTeammateName;
 };

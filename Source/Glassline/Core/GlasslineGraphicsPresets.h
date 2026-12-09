@@ -12,7 +12,8 @@ enum class EGlasslineGraphicsPreset : uint8
 {
 	Performance = 0 UMETA(DisplayName = "Performance (120 FPS Target)"),
 	Visual = 1 UMETA(DisplayName = "Visual (Software Lumen)"),
-	VisualHardwareLumen = 2 UMETA(DisplayName = "Visual (Hardware Lumen Test)")
+	VisualHardwareLumen = 2 UMETA(DisplayName = "Visual (Hardware Lumen Test)"),
+	CompetitiveLow = 3 UMETA(DisplayName = "Competitive Low (Max FPS)")
 };
 
 /**
@@ -76,6 +77,9 @@ class GLASSLINE_API UGlasslineGraphicsPresetLibrary : public UBlueprintFunctionL
 public:
 	UFUNCTION(BlueprintCallable, Category = "Glassline|Rendering")
 	static void ApplyPreset(EGlasslineGraphicsPreset Preset, bool bUncapFPSForBenchmark = false);
+
+	UFUNCTION(BlueprintCallable, Category = "Glassline|Rendering")
+	static void ApplyFrameRateCap(float MaxFPS);
 
 	UFUNCTION(BlueprintCallable, Category = "Glassline|Rendering")
 	static FGlasslineRenderingDiagnostics CollectRenderingDiagnostics();

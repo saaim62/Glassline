@@ -3,7 +3,9 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Camera/CameraComponent.h"
+#include "Combat/GlasslinePlayerController.h"
 #include "Combat/GlasslineWeaponComponent.h"
+#include "Core/GlasslineUserSettings.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -119,7 +121,20 @@ AGlasslineCharacter::AGlasslineCharacter()
 	MuzzleFlashLight->SetAttenuationRadius(420.0f);
 	MuzzleFlashLight->SetCastShadows(false);
 
+	ImpactFlashLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("ImpactFlashLight"));
+	ImpactFlashLight->SetupAttachment(Capsule);
+	ImpactFlashLight->SetUsingAbsoluteLocation(true);
+	ImpactFlashLight->SetLightColor(FLinearColor(0.35f, 0.88f, 1.0f));
+	ImpactFlashLight->SetIntensity(0.0f);
+	ImpactFlashLight->SetAttenuationRadius(280.0f);
+	ImpactFlashLight->SetCastShadows(false);
+
 	WeaponComponent = CreateDefaultSubobject<UGlasslineWeaponComponent>(TEXT("WeaponComponent"));
+	SidearmWeaponComponent = CreateDefaultSubobject<UGlasslineWeaponComponent>(TEXT("SidearmWeaponComponent"));
+	if (SidearmWeaponComponent)
+	{
+		SidearmWeaponComponent->ConfigureWeapon(FGlasslineWeaponDefinition::MakeS4TalonSidearm());
+	}
 }
 
 void AGlasslineCharacter::BeginPlay()
@@ -150,6 +165,16 @@ void AGlasslineCharacter::EnsureVisualAndAudioAssetsLoaded()
 	if (!FPRifleMeshAsset)
 	{
 		FPRifleMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Meshes/Weapon/SKM_Weapon_Full.SKM_Weapon_Full"));
+	}
+	FPSMGMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Glassline/Weapons/SKM_KP9_CyberSMG.SKM_KP9_CyberSMG"));
+	if (!FPSMGMeshAsset)
+	{
+		FPSMGMeshAsset = FPRifleMeshAsset;
+	}
+	FPSidearmMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Glassline/Weapons/SKM_S4_CyberSidearm.SKM_S4_CyberSidearm"));
+	if (!FPSidearmMeshAsset)
+	{
+		FPSidearmMeshAsset = FPRifleMeshAsset;
 	}
 
 	Anim3P_IdleCombat = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Locomotion_Combat/Idle_Combat.Idle_Combat"));
@@ -183,6 +208,12 @@ void AGlasslineCharacter::EnsureVisualAndAudioAssetsLoaded()
 	AnimWep_ReloadEmpty = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Animations/Weapons/AS_Weapon_Rifle_Reload_Empty.AS_Weapon_Rifle_Reload_Empty"));
 
 	Sound_Fire = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_VX79_Fire.SFX_VX79_Fire"));
+	Sound_FireSMG = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_KP9_Fire.SFX_KP9_Fire"));
+	if (!Sound_FireSMG) { Sound_FireSMG = Sound_Fire; }
+	Sound_FireSidearm = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_S4_Fire.SFX_S4_Fire"));
+	if (!Sound_FireSidearm) { Sound_FireSidearm = Sound_Fire; }
+	Sound_Hitmarker = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_Hitmarker.SFX_Hitmarker"));
+	Sound_Headshot = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_Headshot.SFX_Headshot"));
 	Sound_DryFire = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_VX79_DryFire.SFX_VX79_DryFire"));
 	Sound_Equip = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_VX79_Equip.SFX_VX79_Equip"));
 	Sound_ReloadMagOut = LoadObject<USoundBase>(nullptr, TEXT("/Game/Glassline/Audio/SFX_VX79_Reload_MagOut.SFX_VX79_Reload_MagOut"));
@@ -227,6 +258,85 @@ void AGlasslineCharacter::EnsureVisualAndAudioAssetsLoaded()
 			FirstPersonRifleMesh->PlayAnimation(AnimWep_Idle, true);
 		}
 	}
+	RefreshActiveFirstPersonWeaponVisuals();
+}
+
+UGlasslineWeaponComponent* AGlasslineCharacter::GetWeaponComponent() const
+{
+	if (ActiveSlot == EGlasslineWeaponSlot::Sidearm && SidearmWeaponComponent)
+	{
+		return SidearmWeaponComponent.Get();
+	}
+	return WeaponComponent.Get();
+}
+
+void AGlasslineCharacter::RefreshActiveFirstPersonWeaponVisuals()
+{
+	if (!FirstPersonRifleMesh)
+	{
+		return;
+	}
+
+	USkeletalMesh* DesiredMesh = FPRifleMeshAsset.Get();
+	FLinearColor FlashColor(0.35f, 0.88f, 1.0f);
+
+	if (ActiveSlot == EGlasslineWeaponSlot::Sidearm)
+	{
+		DesiredMesh = FPSidearmMeshAsset.Get();
+		FlashColor = FLinearColor(0.55f, 0.92f, 1.0f);
+	}
+	else if (SelectedPrimaryWeaponId == EGlasslineWeaponId::KP9_Viper)
+	{
+		DesiredMesh = FPSMGMeshAsset.Get();
+		FlashColor = FLinearColor(1.0f, 0.65f, 0.25f);
+	}
+
+	if (DesiredMesh && FirstPersonRifleMesh->GetSkeletalMeshAsset() != DesiredMesh)
+	{
+		FirstPersonRifleMesh->SetSkeletalMesh(DesiredMesh);
+		if (AnimWep_Idle)
+		{
+			FirstPersonRifleMesh->PlayAnimation(AnimWep_Idle, true);
+		}
+	}
+	if (MuzzleFlashLight)
+	{
+		MuzzleFlashLight->SetLightColor(FlashColor);
+	}
+	if (ImpactFlashLight)
+	{
+		ImpactFlashLight->SetLightColor(FlashColor);
+	}
+	UpdateMovementSpeedLimits();
+}
+
+void AGlasslineCharacter::UpdateMovementSpeedLimits()
+{
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		const UGlasslineWeaponComponent* ActiveWep = GetWeaponComponent();
+		const float Mult = ActiveWep ? ActiveWep->GetDefinition().MoveSpeedMultiplier : 1.0f;
+		const float BaseSpeed = bIsADS ? 380.0f : (bIsSprinting ? 720.0f : 540.0f);
+		MoveComp->MaxWalkSpeed = BaseSpeed * Mult;
+	}
+}
+
+void AGlasslineCharacter::SetSelectedPrimaryWeapon(EGlasslineWeaponId NewPrimaryId)
+{
+	const EGlasslineWeaponId Validated = (NewPrimaryId == EGlasslineWeaponId::KP9_Viper)
+		? EGlasslineWeaponId::KP9_Viper
+		: EGlasslineWeaponId::VX79_Kestrel;
+	SelectedPrimaryWeaponId = Validated;
+	if (WeaponComponent)
+	{
+		WeaponComponent->ConfigureWeapon(FGlasslineWeaponDefinition::MakeForWeaponId(Validated));
+	}
+	RefreshActiveFirstPersonWeaponVisuals();
+}
+
+void AGlasslineCharacter::TogglePrimarySidearmSlot()
+{
+	RequestWeaponSwapSlot(ActiveSlot == EGlasslineWeaponSlot::Primary ? EGlasslineWeaponSlot::Sidearm : EGlasslineWeaponSlot::Primary);
 }
 
 void AGlasslineCharacter::Tick(float DeltaSeconds)
@@ -241,6 +351,20 @@ void AGlasslineCharacter::Tick(float DeltaSeconds)
 		{
 			MuzzleFlashLight->SetIntensity(0.0f);
 		}
+	}
+
+	if (ImpactFlashRemaining > 0.0f)
+	{
+		ImpactFlashRemaining = FMath::Max(0.0f, ImpactFlashRemaining - DeltaSeconds);
+		if (ImpactFlashLight && ImpactFlashRemaining <= 0.0f)
+		{
+			ImpactFlashLight->SetIntensity(0.0f);
+		}
+	}
+
+	if (HitFlinchRemaining > 0.0f)
+	{
+		HitFlinchRemaining = FMath::Max(0.0f, HitFlinchRemaining - DeltaSeconds);
 	}
 
 	if (OneShot1PRemaining > 0.0f)
@@ -269,10 +393,26 @@ FGlasslineDamageResult AGlasslineCharacter::ApplyGlasslineDamage(const FGlasslin
 		return Result;
 	}
 
-	const float Damage = FMath::Max(0.0f, Spec.BaseDamage);
+	const float Damage = bBenchmarkInvulnerable ? 0.0f : FMath::Max(0.0f, Spec.BaseDamage);
 	Health = FMath::Max(0.0f, Health - Damage);
 	Result.AppliedDamage = Damage;
 	Result.RemainingHealth = Health;
+	HitFlinchRemaining = 0.16f;
+
+	if (const APawn* InstPawn = Cast<APawn>(Spec.InstigatorActor))
+	{
+		if (AGlasslinePlayerController* AttackerPC = Cast<AGlasslinePlayerController>(InstPawn->GetController()))
+		{
+			AttackerPC->NotifyDealtDamage(Spec.bHeadshot, Health <= 0.0f);
+			USoundBase* HitSfx = Spec.bHeadshot ? Sound_Headshot.Get() : Sound_Hitmarker.Get();
+			PlaySoundCueSafe(HitSfx, InstPawn->GetActorLocation(), 0.75f);
+		}
+	}
+
+	if (AGlasslinePlayerController* VictimPC = Cast<AGlasslinePlayerController>(GetController()))
+	{
+		VictimPC->NotifyTookDamage(Spec.HitLocation, Spec.InstigatorActor);
+	}
 
 	if (Health <= 0.0f)
 	{
@@ -302,12 +442,16 @@ FGlasslineDamageResult AGlasslineCharacter::ApplyGlasslineDamage(const FGlasslin
 		{
 			MuzzleFlashLight->SetIntensity(0.0f);
 		}
+		if (ImpactFlashLight)
+		{
+			ImpactFlashLight->SetIntensity(0.0f);
+		}
 
 		if (UWorld* World = GetWorld())
 		{
 			if (AGlasslineGameMode* GM = World->GetAuthGameMode<AGlasslineGameMode>())
 			{
-				GM->NotifyCharacterEliminated(this);
+				GM->NotifyCharacterEliminated(this, Spec.InstigatorActor, Spec.WeaponId, Spec.bHeadshot);
 			}
 		}
 	}
@@ -334,6 +478,8 @@ void AGlasslineCharacter::ResetCharacterForRound(
 	DisplayName = InDisplayName;
 	ActiveInteractSite.Reset();
 	OneShot1PRemaining = 0.0f;
+	HitFlinchRemaining = 0.0f;
+	ImpactFlashRemaining = 0.0f;
 	ReloadAudioStage = 0;
 	Current3PLoopAnim.Reset();
 	Current1PLoopAnim.Reset();
@@ -368,6 +514,11 @@ void AGlasslineCharacter::ResetCharacterForRound(
 	{
 		WeaponComponent->ResetForRound();
 	}
+	if (SidearmWeaponComponent)
+	{
+		SidearmWeaponComponent->ResetForRound();
+	}
+	RefreshActiveFirstPersonWeaponVisuals();
 
 	UpdateTeamAppearance();
 
@@ -421,7 +572,8 @@ void AGlasslineCharacter::GetAimViewPoint(FVector& OutLocation, FRotator& OutRot
 
 bool AGlasslineCharacter::FireWeaponOnce(FRandomStream* OptionalRng, FHitResult* OutHit)
 {
-	if (!WeaponComponent || !CanActInCurrentPhase())
+	UGlasslineWeaponComponent* ActiveWep = GetWeaponComponent();
+	if (!ActiveWep || !CanActInCurrentPhase())
 	{
 		return false;
 	}
@@ -433,7 +585,8 @@ bool AGlasslineCharacter::FireWeaponOnce(FRandomStream* OptionalRng, FHitResult*
 	const float PlanarSpeed = GetVelocity().Size2D();
 	const bool bFalling = GetCharacterMovement() ? GetCharacterMovement()->IsFalling() : false;
 
-	const bool bFired = WeaponComponent->FireShot(
+	FHitResult LocalHit;
+	const bool bFired = ActiveWep->FireShot(
 		AimLoc,
 		AimRot,
 		bIsADS,
@@ -441,31 +594,54 @@ bool AGlasslineCharacter::FireWeaponOnce(FRandomStream* OptionalRng, FHitResult*
 		bFalling,
 		bIsSprinting,
 		OptionalRng,
-		OutHit);
+		&LocalHit);
+
+	if (OutHit)
+	{
+		*OutHit = LocalHit;
+	}
 
 	if (bFired)
 	{
-		PlaySoundCueSafe(Sound_Fire, AimLoc, IsPlayerControlled() ? 0.85f : 0.65f);
+		USoundBase* FireCue = Sound_Fire.Get();
+		if (ActiveSlot == EGlasslineWeaponSlot::Sidearm)
+		{
+			FireCue = Sound_FireSidearm ? Sound_FireSidearm.Get() : Sound_Fire.Get();
+		}
+		else if (SelectedPrimaryWeaponId == EGlasslineWeaponId::KP9_Viper)
+		{
+			FireCue = Sound_FireSMG ? Sound_FireSMG.Get() : Sound_Fire.Get();
+		}
+		PlaySoundCueSafe(FireCue, AimLoc, IsPlayerControlled() ? 0.85f : 0.62f);
+
 		if (MuzzleFlashLight && IsPlayerControlled())
 		{
 			MuzzleFlashLight->SetIntensity(3600.0f);
 			MuzzleFlashRemaining = 0.045f;
+		}
+		if (ImpactFlashLight && LocalHit.bBlockingHit)
+		{
+			ImpactFlashLight->SetWorldLocation(LocalHit.ImpactPoint + LocalHit.ImpactNormal * 10.0f);
+			ImpactFlashLight->SetIntensity(4800.0f);
+			ImpactFlashRemaining = 0.045f;
 		}
 
 		UAnimSequence* FireSeq = bIsADS ? (Anim1P_ADSFire ? Anim1P_ADSFire.Get() : Anim1P_Fire.Get()) : Anim1P_Fire.Get();
 		if (FirstPersonHandsMesh && FireSeq)
 		{
 			FirstPersonHandsMesh->PlayAnimation(FireSeq, false);
-			OneShot1PRemaining = FMath::Min(0.18f, FireSeq->GetPlayLength());
+			FirstPersonHandsMesh->SetPlayRate(1.0f);
+			OneShot1PRemaining = FMath::Min(0.16f, FireSeq->GetPlayLength());
 			ActiveFirstPersonAnimName = FireSeq->GetName();
 			Current1PLoopAnim.Reset();
 		}
 		if (FirstPersonRifleMesh && AnimWep_Fire)
 		{
+			FirstPersonRifleMesh->SetPlayRate(1.0f);
 			FirstPersonRifleMesh->PlayAnimation(AnimWep_Fire, false);
 		}
 	}
-	else if (WeaponComponent->DidLastTriggerDryFire() && IsPlayerControlled())
+	else if (ActiveWep->DidLastTriggerDryFire() && IsPlayerControlled())
 	{
 		PlaySoundCueSafe(Sound_DryFire, AimLoc, 0.7f);
 	}
@@ -475,22 +651,20 @@ bool AGlasslineCharacter::FireWeaponOnce(FRandomStream* OptionalRng, FHitResult*
 
 bool AGlasslineCharacter::StartWeaponReload()
 {
-	if (!bAlive || !WeaponComponent)
+	UGlasslineWeaponComponent* ActiveWep = GetWeaponComponent();
+	if (!bAlive || !ActiveWep)
 	{
 		return false;
 	}
 	bIsSprinting = false;
-	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
-	{
-		MoveComp->MaxWalkSpeed = bIsADS ? 380.0f : 540.0f;
-	}
+	UpdateMovementSpeedLimits();
 
-	const bool bEmptyReload = (WeaponComponent->GetAmmoState().MagazineAmmo == 0);
-	const bool bStarted = WeaponComponent->StartReload();
+	const bool bEmptyReload = (ActiveWep->GetAmmoState().MagazineAmmo == 0);
+	const bool bStarted = ActiveWep->StartReload();
 	if (bStarted)
 	{
 		ReloadAudioStage = 1;
-		const float TargetDuration = FMath::Max(0.2f, WeaponComponent->GetDefinition().ReloadDurationSeconds);
+		const float TargetDuration = FMath::Max(0.2f, ActiveWep->GetDefinition().ReloadDurationSeconds);
 
 		UAnimSequence* ArmReloadSeq = bEmptyReload ? Anim1P_ReloadEmpty.Get() : Anim1P_Reload.Get();
 		if (!ArmReloadSeq)
@@ -526,10 +700,16 @@ bool AGlasslineCharacter::StartWeaponReload()
 
 void AGlasslineCharacter::CancelWeaponReload()
 {
-	const bool bWasReloading = WeaponComponent && WeaponComponent->GetAmmoState().bReloading;
-	if (WeaponComponent)
+	bool bWasReloading = false;
+	if (WeaponComponent && WeaponComponent->GetAmmoState().bReloading)
 	{
+		bWasReloading = true;
 		WeaponComponent->CancelReload();
+	}
+	if (SidearmWeaponComponent && SidearmWeaponComponent->GetAmmoState().bReloading)
+	{
+		bWasReloading = true;
+		SidearmWeaponComponent->CancelReload();
 	}
 	ReloadAudioStage = 0;
 
@@ -551,29 +731,24 @@ void AGlasslineCharacter::CancelWeaponReload()
 
 void AGlasslineCharacter::BeginADS()
 {
+	UGlasslineWeaponComponent* ActiveWep = GetWeaponComponent();
 	if (bAlive)
 	{
 		bIsADS = true;
 		bIsSprinting = false;
-		if (!WeaponComponent || !WeaponComponent->GetAmmoState().bReloading)
+		if (!ActiveWep || !ActiveWep->GetAmmoState().bReloading)
 		{
 			OneShot1PRemaining = 0.0f;
 			Current1PLoopAnim.Reset();
 		}
-		if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
-		{
-			MoveComp->MaxWalkSpeed = 380.0f;
-		}
+		UpdateMovementSpeedLimits();
 	}
 }
 
 void AGlasslineCharacter::EndADS()
 {
 	bIsADS = false;
-	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
-	{
-		MoveComp->MaxWalkSpeed = bIsSprinting ? 720.0f : 540.0f;
-	}
+	UpdateMovementSpeedLimits();
 }
 
 void AGlasslineCharacter::BeginSprint()
@@ -585,29 +760,24 @@ void AGlasslineCharacter::BeginSprint()
 	bIsSprinting = true;
 	bIsADS = false;
 	CancelWeaponReload();
-	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
-	{
-		MoveComp->MaxWalkSpeed = 720.0f;
-	}
+	UpdateMovementSpeedLimits();
 }
 
 void AGlasslineCharacter::EndSprint()
 {
 	bIsSprinting = false;
-	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
-	{
-		MoveComp->MaxWalkSpeed = bIsADS ? 380.0f : 540.0f;
-	}
+	UpdateMovementSpeedLimits();
 }
 
 void AGlasslineCharacter::RequestWeaponSwapSlot(EGlasslineWeaponSlot NewSlot)
 {
-	if (NewSlot == ActiveSlot)
+	if (NewSlot == ActiveSlot || (NewSlot != EGlasslineWeaponSlot::Primary && NewSlot != EGlasslineWeaponSlot::Sidearm))
 	{
 		return;
 	}
 	CancelWeaponReload();
 	ActiveSlot = NewSlot;
+	RefreshActiveFirstPersonWeaponVisuals();
 	if (FirstPersonHandsMesh && Anim1P_Draw)
 	{
 		FirstPersonHandsMesh->PlayAnimation(Anim1P_Draw, false);
@@ -751,10 +921,12 @@ void AGlasslineCharacter::UpdateThirdPersonAnimation(float DeltaSeconds)
 		return;
 	}
 
-	// Keep feet grounded cleanly when crouching
+	// Keep feet grounded cleanly when crouching + apply brief 3P hit flinch pitch jolt
 	const float TargetMeshZ = bIsCrouched ? -64.0f : -88.0f;
 	MeshZOffsetCurrent = FMath::FInterpTo(MeshZOffsetCurrent, TargetMeshZ, DeltaSeconds, 14.0f);
 	Mesh3P->SetRelativeLocation(FVector(0.0f, 0.0f, MeshZOffsetCurrent));
+	const float FlinchRoll = (HitFlinchRemaining > 0.0f) ? (HitFlinchRemaining / 0.16f) * 9.0f : 0.0f;
+	Mesh3P->SetRelativeRotation(FRotator(0.0f, -90.0f, FlinchRoll));
 
 	const FVector Vel = GetVelocity();
 	const FVector PlanarVel(Vel.X, Vel.Y, 0.0f);
@@ -820,12 +992,15 @@ void AGlasslineCharacter::UpdateFirstPersonWeaponTransform(float DeltaSeconds)
 		return;
 	}
 
-	const float TargetFOV = (WeaponComponent && bIsADS)
-		? WeaponComponent->GetDefinition().ADSFOV
-		: (WeaponComponent ? WeaponComponent->GetDefinition().HipFOV : 90.0f);
+	const UGlasslineWeaponComponent* ActiveWep = GetWeaponComponent();
+	const float UserBaseFOV = UGlasslineUserSettingsLibrary::Get().FieldOfView;
+	const float WeaponDefaultHip = ActiveWep ? ActiveWep->GetDefinition().HipFOV : 90.0f;
+	const float WeaponDefaultADS = ActiveWep ? ActiveWep->GetDefinition().ADSFOV : 68.0f;
+	const float ADSScale = (WeaponDefaultHip > KINDA_SMALL_NUMBER) ? (WeaponDefaultADS / WeaponDefaultHip) : 0.75f;
+	const float TargetFOV = bIsADS ? (UserBaseFOV * ADSScale) : UserBaseFOV;
 	FirstPersonCamera->SetFieldOfView(FMath::FInterpTo(FirstPersonCamera->FieldOfView, TargetFOV, DeltaSeconds, 14.0f));
 
-	const FVector2D Recoil = WeaponComponent ? WeaponComponent->GetRecoilOffset() : FVector2D::ZeroVector;
+	const FVector2D Recoil = ActiveWep ? ActiveWep->GetRecoilOffset() : FVector2D::ZeroVector;
 	// Subtle camera recoil kick anchored to verified BP_DemoCharacter FP hands offset (7, 0, -162.61)
 	const FVector TargetLoc = bIsADS
 		? FVector(9.0f, 0.0f, -162.1f)
@@ -844,7 +1019,8 @@ void AGlasslineCharacter::UpdateFirstPersonAnimation(float DeltaSeconds)
 	}
 
 	// Don't interrupt active reload/fire/draw one-shots
-	const bool bReloading = WeaponComponent && WeaponComponent->GetAmmoState().bReloading;
+	const UGlasslineWeaponComponent* ActiveWep = GetWeaponComponent();
+	const bool bReloading = ActiveWep && ActiveWep->GetAmmoState().bReloading;
 	if (bReloading || OneShot1PRemaining > 0.0f)
 	{
 		return;
@@ -897,10 +1073,11 @@ void AGlasslineCharacter::UpdateReloadAudioAndFootsteps(float DeltaSeconds)
 		return;
 	}
 
-	// Stage-synced reload audio (2.1s default reload cadence)
-	if (WeaponComponent && WeaponComponent->GetAmmoState().bReloading)
+	// Stage-synced reload audio across active weapon reload duration
+	const UGlasslineWeaponComponent* ActiveWep = GetWeaponComponent();
+	if (ActiveWep && ActiveWep->GetAmmoState().bReloading)
 	{
-		const float Progress = WeaponComponent->GetReloadProgress();
+		const float Progress = ActiveWep->GetReloadProgress();
 		if (ReloadAudioStage == 1 && Progress >= 0.10f)
 		{
 			ReloadAudioStage = 2;
@@ -956,11 +1133,16 @@ void AGlasslineCharacter::PlaySoundCueSafe(USoundBase* Sound, const FVector& Loc
 	{
 		return;
 	}
+	const float ScaledVol = VolumeMultiplier * UGlasslineUserSettingsLibrary::Get().MasterVolume;
+	if (ScaledVol <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
 	if (const UWorld* World = GetWorld())
 	{
 		if (World->IsGameWorld() && GEngine && !IsRunningCommandlet())
 		{
-			UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, VolumeMultiplier);
+			UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, ScaledVol);
 		}
 	}
 }

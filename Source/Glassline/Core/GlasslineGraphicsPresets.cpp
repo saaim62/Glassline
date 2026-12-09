@@ -72,10 +72,11 @@ void UGlasslineGraphicsPresetLibrary::ApplyPreset(EGlasslineGraphicsPreset Prese
 {
 	ActivePreset = Preset;
 
-	// Common baseline (TSR anti-aliasing + Nanite + unlocked VSync for accurate frame timing)
+	// Common baseline (TSR anti-aliasing + Nanite + 3GB texture pool + unlocked VSync for accurate frame timing)
 	GlasslineCVarUtil::SetIntCVar(TEXT("r.AntiAliasingMethod"), 4);
 	GlasslineCVarUtil::SetIntCVar(TEXT("r.Nanite"), 1);
 	GlasslineCVarUtil::SetIntCVar(TEXT("r.VSync"), 0);
+	GlasslineCVarUtil::SetIntCVar(TEXT("r.Streaming.PoolSize"), 3072);
 
 	switch (Preset)
 	{
@@ -88,6 +89,7 @@ void UGlasslineGraphicsPresetLibrary::ApplyPreset(EGlasslineGraphicsPreset Prese
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.RayTracing"), 0);
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.Shadow.Virtual.Enable"), 1);
 		GlasslineCVarUtil::SetFloatCVar(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"), 1.0f);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.MipMapLODBias"), 0);
 		GlasslineCVarUtil::SetFloatCVar(TEXT("r.ScreenPercentage"), 75.0f);
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.VolumetricFog"), 1);
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.VolumetricFog.GridPixelSize"), 16);
@@ -106,12 +108,28 @@ void UGlasslineGraphicsPresetLibrary::ApplyPreset(EGlasslineGraphicsPreset Prese
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.Lumen.HardwareRayTracing.LightingMode"), 0);
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.Shadow.Virtual.Enable"), 1);
 		GlasslineCVarUtil::SetFloatCVar(TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal"), 1.0f);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.MipMapLODBias"), 0);
 		GlasslineCVarUtil::SetFloatCVar(TEXT("r.ScreenPercentage"), 75.0f);
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.VolumetricFog"), 1);
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.VolumetricFog.GridPixelSize"), 16);
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"), 32);
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.Lumen.Reflections.DownsampleFactor"), 2);
 		GlasslineCVarUtil::SetFloatCVar(TEXT("t.MaxFPS"), bUncapFPSForBenchmark ? 0.0f : 60.0f);
+		break;
+
+	case EGlasslineGraphicsPreset::CompetitiveLow:
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.DynamicGlobalIlluminationMethod"), 0);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.ReflectionMethod"), 0);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.Lumen.DiffuseIndirect.Allow"), 0);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.Lumen.Reflections.Allow"), 0);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.Lumen.HardwareRayTracing"), 0);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.RayTracing"), 0);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.Shadow.Virtual.Enable"), 0);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.ShadowQuality"), 0);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.MipMapLODBias"), 1);
+		GlasslineCVarUtil::SetFloatCVar(TEXT("r.ScreenPercentage"), 58.0f);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.VolumetricFog"), 0);
+		GlasslineCVarUtil::SetFloatCVar(TEXT("t.MaxFPS"), bUncapFPSForBenchmark ? 0.0f : 120.0f);
 		break;
 
 	case EGlasslineGraphicsPreset::Performance:
@@ -123,6 +141,8 @@ void UGlasslineGraphicsPresetLibrary::ApplyPreset(EGlasslineGraphicsPreset Prese
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.Lumen.HardwareRayTracing"), 0);
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.RayTracing"), 0);
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.Shadow.Virtual.Enable"), 0);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.ShadowQuality"), 1);
+		GlasslineCVarUtil::SetIntCVar(TEXT("r.MipMapLODBias"), 1);
 		GlasslineCVarUtil::SetFloatCVar(TEXT("r.ScreenPercentage"), 67.0f);
 		GlasslineCVarUtil::SetIntCVar(TEXT("r.VolumetricFog"), 0);
 		GlasslineCVarUtil::SetFloatCVar(TEXT("t.MaxFPS"), bUncapFPSForBenchmark ? 0.0f : 120.0f);
@@ -131,6 +151,12 @@ void UGlasslineGraphicsPresetLibrary::ApplyPreset(EGlasslineGraphicsPreset Prese
 
 	const FGlasslineRenderingDiagnostics Diag = CollectRenderingDiagnostics();
 	UE_LOG(LogGlasslineRendering, Display, TEXT("Applied Preset -> %s"), *Diag.ToDiagnosticSummary());
+}
+
+void UGlasslineGraphicsPresetLibrary::ApplyFrameRateCap(float MaxFPS)
+{
+	const float Sanitized = (MaxFPS <= 1.0f) ? 0.0f : FMath::Clamp(MaxFPS, 30.0f, 240.0f);
+	GlasslineCVarUtil::SetFloatCVar(TEXT("t.MaxFPS"), Sanitized);
 }
 
 FGlasslineRenderingDiagnostics UGlasslineGraphicsPresetLibrary::CollectRenderingDiagnostics()
@@ -143,6 +169,9 @@ FGlasslineRenderingDiagnostics UGlasslineGraphicsPresetLibrary::CollectRendering
 		break;
 	case EGlasslineGraphicsPreset::VisualHardwareLumen:
 		Diag.PresetName = TEXT("VisualHardwareLumen");
+		break;
+	case EGlasslineGraphicsPreset::CompetitiveLow:
+		Diag.PresetName = TEXT("CompetitiveLow");
 		break;
 	case EGlasslineGraphicsPreset::Performance:
 	default:
@@ -197,6 +226,12 @@ void UGlasslineGraphicsPresetLibrary::RegisterConsoleCommands()
 		TEXT("Glassline.Preset.VisualHWRT"),
 		TEXT("Apply isolated Hardware Lumen comparison preset and log active rendering path."),
 		FConsoleCommandDelegate::CreateLambda([]() { ApplyPreset(EGlasslineGraphicsPreset::VisualHardwareLumen, false); }),
+		ECVF_Default);
+
+	IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("Glassline.Preset.CompetitiveLow"),
+		TEXT("Apply Glassline CompetitiveLow preset (58% TSR, max FPS)."),
+		FConsoleCommandDelegate::CreateLambda([]() { ApplyPreset(EGlasslineGraphicsPreset::CompetitiveLow, false); }),
 		ECVF_Default);
 
 	IConsoleManager::Get().RegisterConsoleCommand(

@@ -10,6 +10,7 @@
 class AGlasslineCharacter;
 class AGlasslineBotController;
 class AGlasslineRelaySite;
+class USoundBase;
 
 USTRUCT()
 struct GLASSLINE_API FGlasslineParticipantSlot
@@ -26,6 +27,9 @@ struct GLASSLINE_API FGlasslineParticipantSlot
 	int32 TeamSlotIndex = 0;
 	bool bIsHuman = false;
 	FString DisplayName;
+	int32 Eliminations = 0;
+	int32 Deaths = 0;
+	int32 ObjectiveActions = 0;
 };
 
 /**
@@ -53,12 +57,21 @@ public:
 		float InSiteActivationSeconds = 3.0f,
 		float InSiteDisableSeconds = 4.0f);
 
-	void NotifyCharacterEliminated(AGlasslineCharacter* Victim);
+	void NotifyCharacterEliminated(
+		AGlasslineCharacter* Victim,
+		AActor* InstigatorActor = nullptr,
+		FName WeaponId = NAME_None,
+		bool bHeadshot = false);
 	void NotifyRelayActivated(AGlasslineRelaySite* Site, AGlasslineCharacter* Activator);
 	void NotifyRelayDisabled(AGlasslineRelaySite* Site, AGlasslineCharacter* Disabler);
 	void NotifyRelayRecovered(AActor* DroppedActor, AGlasslineCharacter* Recoverer);
 
 	void RestartFullMatch();
+	void DeployMatchFromMenu(EGlasslineTeam PreferredHumanTeam, EGlasslineDifficultyPreset InDifficulty, EGlasslineWeaponId InPrimaryWeapon);
+	void ReturnToMainMenu();
+	void SetMatchDifficulty(EGlasslineDifficultyPreset InDifficulty);
+	bool IsWaitingInMainMenu() const { return bWaitingInMainMenu; }
+	EGlasslineDifficultyPreset GetDifficultyPreset() const { return DifficultyPreset; }
 
 	const FGlasslineMatchSnapshot& GetCurrentMatchSnapshot() const { return RoundEvaluator.GetSnapshot(); }
 	const TArray<FGlasslineParticipantSlot>& GetParticipantSlots() const { return Participants; }
@@ -70,7 +83,9 @@ private:
 	void EnsureParticipantsSpawned();
 	void ResetAndSetupRound();
 	void CleanupDroppedRelays();
+	void PushScoreboardToGameState();
 	void InitializeBenchmarkCLI();
+	void HandleSettingsRoundtripCLI();
 	void TickBenchmarkRoute(float DeltaSeconds);
 	void WriteBenchmarkResultsAndExit();
 
@@ -78,8 +93,14 @@ private:
 	FGlasslineRoundEvaluator RoundEvaluator;
 	TArray<FGlasslineParticipantSlot> Participants;
 
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> Sound_RelayAlert = nullptr;
+
 	bool bMatchStarted = false;
+	bool bWaitingInMainMenu = false;
 	bool bBotOnlyMatch = false;
+	bool bSliceTestConfigured = false;
+	EGlasslineTeam HumanInitialTeam = EGlasslineTeam::Runners;
 	EGlasslineDifficultyPreset DifficultyPreset = EGlasslineDifficultyPreset::Standard;
 	int32 MatchSeed = 1337;
 	float SiteActivationSeconds = 3.0f;
@@ -94,9 +115,11 @@ private:
 	// Optional CLI Benchmark & Proof Capture state (dormant in normal play)
 	bool bBenchmarkActive = false;
 	bool bBenchmarkPresetSpecified = false;
+	bool bBenchmark5v5Release = false;
 	EGlasslineGraphicsPreset RequestedPreset = EGlasslineGraphicsPreset::Performance;
 	FString BenchmarkOutJsonPath;
 	FString BenchmarkCaptureDir;
+	FString BenchmarkReleaseCaptureDir;
 	FString BenchmarkVideoFramesDir;
 	float BenchmarkElapsed = 0.0f;
 	float BenchmarkWarmupSeconds = 8.0f;
@@ -105,6 +128,11 @@ private:
 	bool bCapturedEntrance = false;
 	bool bCapturedBot = false;
 	bool bCapturedReload = false;
+	bool bReleaseCaptured1 = false;
+	bool bReleaseCaptured2 = false;
+	bool bReleaseCaptured3 = false;
+	bool bReleaseCaptured4 = false;
+	bool bReleaseCaptured5 = false;
 	bool bTriggeredADS = false;
 	int32 BenchmarkShotsFired = 0;
 	bool bTriggeredReload = false;

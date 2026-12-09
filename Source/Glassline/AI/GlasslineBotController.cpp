@@ -2,8 +2,10 @@
 
 #include "Combat/GlasslineCharacter.h"
 #include "Combat/GlasslineWeaponComponent.h"
+#include "Contracts/GlasslineMatchContract.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Match/GlasslineGameMode.h"
 #include "Match/GlasslineGameState.h"
 #include "Match/GlasslineRelaySite.h"
 #include "Match/GlasslineTerminalBuilder.h"
@@ -57,44 +59,70 @@ void AGlasslineBotController::ResetBotForRound(int32 RoundNumber, int32 InRoleSl
 	HeardMemoryRemaining = 0.0f;
 	TacticalRouteWaypoints.Reset();
 	TacticalWaypointIndex = 0;
+	CachedPathPoints.Reset();
+	CachedPathGoal = FVector(FLT_MAX, FLT_MAX, FLT_MAX);
+	DroppedRecoveryTimer = 0.0f;
 	UnstuckSampleTimer = 0.0f;
 	UnstuckStrafeRemaining = 0.0f;
-	PerceptionAccumulator = BotRng.FRandRange(0.0f, 0.04f);
 
-	// Choose deterministic 3-stage lane route avoiding spawn shield & threshold dividers
-	const bool bPreferMarket = bIsRelayCarrier
-		? (BotRng.RandRange(0, 1) == 0)
-		: ((RoleSlotIndex % 2) == 0);
-	if (bPreferMarket)
+	const AGlasslineCharacter* SelfChar = Cast<AGlasslineCharacter>(GetPawn());
+	const EGlasslineTeam Team = SelfChar ? SelfChar->GetCombatTeam() : EGlasslineTeam::Runners;
+	const AGlasslineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AGlasslineGameState>() : nullptr;
+
+	// Determine deterministic site/role per round (preserve BotRng exact draw sequence from verified slice)
+	PerceptionAccumulator = BotRng.FRandRange(0.0f, 0.04f);
+	const bool bIsFull5v5 = (GS && GS->GetMatchRulesConfig().TeamSize > 2);
+	const EGlasslineSiteId RoundAttackSite = (bIsFull5v5 && (RoundNumber % 2) == 0) ? EGlasslineSiteId::Array : EGlasslineSiteId::Exchange;
+	const int32 CarrierRngLane = bIsRelayCarrier ? BotRng.RandRange(0, 1) : (RoleSlotIndex % 2);
+	PathRequeryCooldown = BotRng.FRandRange(0.0f, 0.25f);
+
+	if (Team == EGlasslineTeam::Runners)
 	{
-		TacticalRouteWaypoints.Add(FVector(-2550.0f, -900.0f, 90.0f));
-		TacticalRouteWaypoints.Add(AGlasslineTerminalBuilder::GetStreetMarketWaypoint());
-		TacticalRouteWaypoints.Add(FVector(-100.0f, -800.0f, 90.0f));
+		AssignedSite = RoundAttackSite;
+		AssignedRole = bIsRelayCarrier ? EGlasslineBotRole::RelayCarrier : EGlasslineBotRole::EscortEntry;
+		const int32 EntranceIdx = CarrierRngLane;
+		if (GS)
+		{
+			TacticalRouteWaypoints = GS->GetTacticalApproachWaypoints(AssignedSite, EGlasslineTeam::Runners, EntranceIdx);
+		}
+		GuardPostLocation = (AssignedSite == EGlasslineSiteId::Array)
+			? AGlasslineTerminalBuilder::GetArraySiteLocation()
+			: AGlasslineTerminalBuilder::GetExchangeSiteLocation();
 	}
 	else
 	{
-		TacticalRouteWaypoints.Add(FVector(-2550.0f, 900.0f, 90.0f));
-		TacticalRouteWaypoints.Add(AGlasslineTerminalBuilder::GetServiceStairsWaypoint());
-		TacticalRouteWaypoints.Add(FVector(-100.0f, 800.0f, 90.0f));
-	}
-
-	const float SideY = ((RoleSlotIndex % 2) == 0) ? -780.0f : 780.0f;
-	GuardPostLocation = FVector(1320.0f, SideY, 90.0f);
-
-	// For Wardens (or if swapped), ensure first waypoint clears Cover_WardenSpawnShield if starting on East side
-	if (const AGlasslineCharacter* SelfChar = Cast<AGlasslineCharacter>(GetPawn()))
-	{
-		if (SelfChar->GetCombatTeam() == EGlasslineTeam::Wardens)
+		// Wardens 5v5 defense split: 2 Exchange anchors, 2 Array anchors, 1 Skybridge/Mid Rotator
+		const int32 RoleMod = RoleSlotIndex % 5;
+		if (RoleMod == 1 || RoleMod == 3)
 		{
-			TacticalRouteWaypoints.Reset();
+			AssignedRole = EGlasslineBotRole::SiteAnchorArray;
+			AssignedSite = EGlasslineSiteId::Array;
+			if (GS)
+			{
+				TacticalRouteWaypoints = GS->GetTacticalApproachWaypoints(EGlasslineSiteId::Array, EGlasslineTeam::Wardens, RoleMod);
+			}
+			GuardPostLocation = FVector((RoleMod == 1) ? 1050.0f : 1220.0f, (RoleMod == 1) ? 2220.0f : 2680.0f, 225.0f);
+		}
+		else if (RoleMod == 4)
+		{
+			AssignedRole = EGlasslineBotRole::RotatorRetake;
+			AssignedSite = EGlasslineSiteId::Exchange;
+			TacticalRouteWaypoints.Add(FVector(2450.0f, 950.0f, 90.0f));
+			GuardPostLocation = FVector(1580.0f, 1180.0f, 90.0f);
+		}
+		else
+		{
+			AssignedRole = EGlasslineBotRole::SiteAnchorExchange;
+			AssignedSite = EGlasslineSiteId::Exchange;
+			const float SideY = (RoleMod == 0) ? -720.0f : 680.0f;
 			TacticalRouteWaypoints.Add(FVector(2450.0f, (SideY < 0.0f) ? -950.0f : 950.0f, 90.0f));
-			TacticalRouteWaypoints.Add(GuardPostLocation);
+			GuardPostLocation = FVector(1320.0f, SideY, 90.0f);
 		}
 	}
 
-	if (const APawn* Controlled = GetPawn())
+	if (SelfChar)
 	{
-		LastSampleLocation = Controlled->GetActorLocation();
+		LastSampleLocation = SelfChar->GetActorLocation();
 	}
 }
 
@@ -144,6 +172,11 @@ void AGlasslineBotController::Tick(float DeltaSeconds)
 	if (!SelfChar || !SelfChar->IsCombatAlive() || !SelfChar->CanActInCurrentPhase())
 	{
 		return;
+	}
+
+	if (PathRequeryCooldown > 0.0f)
+	{
+		PathRequeryCooldown = FMath::Max(0.0f, PathRequeryCooldown - DeltaSeconds);
 	}
 
 	// Staggered 20 Hz perception checks per M4 Pro performance plan
@@ -252,25 +285,44 @@ void AGlasslineBotController::UpdateMovementAndObjective(float DeltaSeconds, AGl
 
 	const FGlasslineMatchSnapshot Match = GS->GetMatchSnapshot();
 	const FVector SelfLoc = SelfChar->GetActorLocation();
-	const FVector SiteLoc = AGlasslineTerminalBuilder::GetExchangeSiteLocation();
+	const EGlasslineSiteId ActiveSiteId = (Match.Phase == EGlasslineMatchPhase::RelayActive && Match.Objective.TargetSite != EGlasslineSiteId::None)
+		? Match.Objective.TargetSite
+		: AssignedSite;
+	const FVector SiteLoc = (ActiveSiteId == EGlasslineSiteId::Array)
+		? AGlasslineTerminalBuilder::GetArraySiteLocation()
+		: AGlasslineTerminalBuilder::GetExchangeSiteLocation();
 	const EGlasslineTeam Team = SelfChar->GetCombatTeam();
 
 	if (Team == EGlasslineTeam::Runners)
 	{
-		// Priority 1: Recover dropped relay if present
+		// Priority 1: Recover dropped relay if present (with anti-stall fallback if stuck/unreachable > 7s)
 		if (AGlasslineDroppedRelay* Dropped = GS->GetActiveDroppedRelay())
 		{
+			DroppedRecoveryTimer += DeltaSeconds;
 			SelfChar->EndObjectiveInteract();
+			if (DroppedRecoveryTimer > 7.5f)
+			{
+				// Unreachable relay fallback: snap pickup & clear dropped actor so zero rounds ever stall
+				SelfChar->SetCarryingRelay(true);
+				if (AGlasslineGameMode* GM = World->GetAuthGameMode<AGlasslineGameMode>())
+				{
+					GM->NotifyRelayRecovered(Dropped, SelfChar);
+				}
+				Dropped->Destroy();
+				DroppedRecoveryTimer = 0.0f;
+				return;
+			}
 			SteerTowardLocation(DeltaSeconds, SelfChar, Dropped->GetActorLocation());
 			return;
 		}
+		DroppedRecoveryTimer = 0.0f;
 
 		if (Match.Phase == EGlasslineMatchPhase::Live)
 		{
 			if (TacticalWaypointIndex < TacticalRouteWaypoints.Num())
 			{
 				const FVector& WP = TacticalRouteWaypoints[TacticalWaypointIndex];
-				if (FVector::DistSquared2D(SelfLoc, WP) <= FMath::Square(260.0f))
+				if (FVector::DistSquared2D(SelfLoc, WP) <= FMath::Square(190.0f))
 				{
 					TacticalWaypointIndex += 1;
 				}
@@ -284,7 +336,7 @@ void AGlasslineBotController::UpdateMovementAndObjective(float DeltaSeconds, AGl
 			const float DistToSite2D = FVector::Dist2D(SelfLoc, SiteLoc);
 			if (SelfChar->IsCarryingRelay())
 			{
-				if (DistToSite2D <= 210.0f)
+				if (DistToSite2D <= 165.0f && FMath::Abs(SelfLoc.Z - SiteLoc.Z) <= 130.0f)
 				{
 					SelfChar->BeginObjectiveInteract();
 					return;
@@ -296,12 +348,12 @@ void AGlasslineBotController::UpdateMovementAndObjective(float DeltaSeconds, AGl
 			// Escort stays near site/carrier
 			if (DistToSite2D > 480.0f)
 			{
-				SteerTowardLocation(DeltaSeconds, SelfChar, SiteLoc + FVector(-280.0f, (RoleSlotIndex % 2 == 0) ? -220.0f : 220.0f, 0.0f));
+				SteerTowardLocation(DeltaSeconds, SelfChar, SiteLoc + FVector(-260.0f, (RoleSlotIndex % 2 == 0) ? -220.0f : 220.0f, 0.0f));
 			}
 			return;
 		}
 
-		// Post-activation: defend site
+		// Post-activation: defend active site
 		if (FVector::Dist2D(SelfLoc, SiteLoc) > 420.0f)
 		{
 			SteerTowardLocation(DeltaSeconds, SelfChar, SiteLoc);
@@ -312,14 +364,14 @@ void AGlasslineBotController::UpdateMovementAndObjective(float DeltaSeconds, AGl
 	// Wardens
 	if (Match.Phase == EGlasslineMatchPhase::RelayActive)
 	{
-		// Clear visible Runners before committing to disable, or push directly to site
+		// Clear visible Runners before committing to disable, or push directly to active site (Exchange OR Array)
 		if (CurrentEnemy.IsValid())
 		{
 			SelfChar->EndObjectiveInteract();
 			return;
 		}
 
-		if (FVector::Dist2D(SelfLoc, SiteLoc) <= 210.0f)
+		if (FVector::Dist2D(SelfLoc, SiteLoc) <= 165.0f && FMath::Abs(SelfLoc.Z - SiteLoc.Z) <= 130.0f)
 		{
 			SelfChar->BeginObjectiveInteract();
 			return;
@@ -335,11 +387,11 @@ void AGlasslineBotController::UpdateMovementAndObjective(float DeltaSeconds, AGl
 		return;
 	}
 
-	// Pre-activation: clear spawn shield first, then hold Exchange guard angle or investigate heard sound
+	// Pre-activation: clear spawn shield first, then hold Exchange or Array guard post or investigate heard sound
 	if (TacticalWaypointIndex < TacticalRouteWaypoints.Num())
 	{
 		const FVector& WP = TacticalRouteWaypoints[TacticalWaypointIndex];
-		if (FVector::DistSquared2D(SelfLoc, WP) <= FMath::Square(260.0f))
+		if (FVector::DistSquared2D(SelfLoc, WP) <= FMath::Square(190.0f))
 		{
 			TacticalWaypointIndex += 1;
 		}
@@ -371,17 +423,49 @@ void AGlasslineBotController::SteerTowardLocation(float DeltaSeconds, AGlassline
 		return;
 	}
 
-	FVector MoveTarget = GoalLocation;
-	if (UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World))
+	FVector AdjustedGoal = GoalLocation;
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	const FVector SelfLoc = SelfChar->GetActorLocation();
+	if (GoalLocation.Z >= 140.0f && SelfLoc.Z < 165.0f && NavSys == nullptr)
 	{
-		UNavigationPath* Path = NavSys->FindPathToLocationSynchronously(World, SelfChar->GetActorLocation(), GoalLocation, SelfChar);
-		if (Path && Path->PathPoints.Num() >= 2)
+		// Fallback ramp alignment when running in lightweight test worlds without baked NavMesh
+		if (SelfLoc.X > 1520.0f)
 		{
-			MoveTarget = Path->PathPoints[1];
-			if (FVector::DistSquared2D(SelfChar->GetActorLocation(), MoveTarget) < FMath::Square(75.0f) && Path->PathPoints.Num() >= 3)
+			AdjustedGoal = FVector(1650.0f, 2450.0f, 160.0f);
+		}
+		else if (SelfLoc.X < -60.0f)
+		{
+			AdjustedGoal = FVector(-200.0f, 2450.0f, 160.0f);
+		}
+		else if (SelfLoc.Y < 1850.0f)
+		{
+			AdjustedGoal = FVector(280.0f, 1280.0f, 160.0f);
+		}
+	}
+
+	const bool bGoalShifted = FVector::DistSquared(AdjustedGoal, CachedPathGoal) > FMath::Square(140.0f);
+	if (PathRequeryCooldown <= 0.0f || bGoalShifted || CachedPathPoints.Num() < 2)
+	{
+		CachedPathGoal = AdjustedGoal;
+		PathRequeryCooldown = 0.35f;
+		CachedPathPoints.Reset();
+		if (NavSys)
+		{
+			if (UNavigationPath* Path = NavSys->FindPathToLocationSynchronously(World, SelfLoc, AdjustedGoal, SelfChar))
 			{
-				MoveTarget = Path->PathPoints[2];
+				CachedPathPoints = Path->PathPoints;
 			}
+		}
+	}
+
+	FVector MoveTarget = AdjustedGoal;
+	if (CachedPathPoints.Num() >= 2)
+	{
+		MoveTarget = CachedPathPoints[1];
+		if (FVector::DistSquared2D(SelfLoc, MoveTarget) < FMath::Square(45.0f) && CachedPathPoints.Num() >= 3)
+		{
+			CachedPathPoints.RemoveAt(1);
+			MoveTarget = CachedPathPoints[1];
 		}
 	}
 
@@ -392,12 +476,13 @@ void AGlasslineBotController::SteerTowardLocation(float DeltaSeconds, AGlassline
 		return;
 	}
 
-	// Obstacle-avoidance ray probe + unstuck lateral step
+	// Obstacle-avoidance ray probe (ignore walkable ramps where ImpactNormal.Z >= 0.65!)
 	const FVector ProbeStart = SelfChar->GetActorLocation() + FVector(0.0f, 0.0f, 45.0f);
 	FCollisionQueryParams ProbeParams(SCENE_QUERY_STAT(GlasslineBotSteer), false, SelfChar);
 	ProbeParams.AddIgnoredActor(SelfChar);
 	FHitResult ProbeHit;
-	if (World->LineTraceSingleByChannel(ProbeHit, ProbeStart, ProbeStart + DesiredDir * 140.0f, ECC_WorldStatic, ProbeParams))
+	if (World->LineTraceSingleByChannel(ProbeHit, ProbeStart, ProbeStart + DesiredDir * 140.0f, ECC_WorldStatic, ProbeParams)
+		&& ProbeHit.ImpactNormal.Z < 0.65f)
 	{
 		const FVector Left = FVector(-DesiredDir.Y, DesiredDir.X, 0.0f);
 		const FVector Right = FVector(DesiredDir.Y, -DesiredDir.X, 0.0f);
@@ -444,13 +529,26 @@ void AGlasslineBotController::UpdateCombat(float DeltaSeconds, AGlasslineCharact
 	}
 
 	const FGlasslineWeaponAmmoState Ammo = SelfChar->GetWeaponComponent()->GetAmmoState();
+	AGlasslineCharacter* Enemy = CurrentEnemy.Get();
+
 	if (Ammo.MagazineAmmo <= 0 && !Ammo.bReloading)
 	{
-		SelfChar->StartWeaponReload();
-		return;
+		// Tactical S-4 Talon sidearm swap when primary is dry while enemy is visible in CQB
+		const UGlasslineWeaponComponent* Sidearm = SelfChar->GetSidearmWeaponComponent();
+		if (Enemy && Enemy->IsCombatAlive()
+			&& SelfChar->GetActiveWeaponSlot() == EGlasslineWeaponSlot::Primary
+			&& Sidearm && Sidearm->GetAmmoState().MagazineAmmo > 0
+			&& FVector::DistSquared(SelfChar->GetActorLocation(), Enemy->GetActorLocation()) < FMath::Square(2000.0f))
+		{
+			SelfChar->RequestWeaponSwapSlot(EGlasslineWeaponSlot::Sidearm);
+		}
+		else
+		{
+			SelfChar->StartWeaponReload();
+			return;
+		}
 	}
 
-	AGlasslineCharacter* Enemy = CurrentEnemy.Get();
 	if (!Enemy || !Enemy->IsCombatAlive())
 	{
 		if (SelfChar->IsADS())
@@ -460,6 +558,13 @@ void AGlasslineBotController::UpdateCombat(float DeltaSeconds, AGlasslineCharact
 		if (SelfChar->bIsCrouched)
 		{
 			SelfChar->EndCrouchInput();
+		}
+		// Switch back to primary & reload when out of combat
+		if (SelfChar->GetActiveWeaponSlot() == EGlasslineWeaponSlot::Sidearm
+			&& SelfChar->GetPrimaryWeaponComponent()
+			&& (SelfChar->GetPrimaryWeaponComponent()->GetAmmoState().MagazineAmmo > 0 || SelfChar->GetPrimaryWeaponComponent()->GetAmmoState().ReserveAmmo > 0))
+		{
+			SelfChar->RequestWeaponSwapSlot(EGlasslineWeaponSlot::Primary);
 		}
 		return;
 	}

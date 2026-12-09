@@ -42,7 +42,8 @@ namespace GlasslineGrayboxInternal
 		const FVector& Center,
 		const FVector& SizeCm,
 		const FLinearColor& TintColor,
-		const FName& Tag = NAME_None)
+		const FName& Tag = NAME_None,
+		const FRotator& Rotation = FRotator::ZeroRotator)
 	{
 		if (!World || !CubeMesh)
 		{
@@ -51,7 +52,7 @@ namespace GlasslineGrayboxInternal
 
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AStaticMeshActor* Block = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Center, FRotator::ZeroRotator, Params);
+		AStaticMeshActor* Block = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Center, Rotation, Params);
 		if (!Block)
 		{
 			return nullptr;
@@ -147,16 +148,16 @@ void AGlasslineTerminalBuilder::EnsureExchangeGrayboxBuilt(UWorld* World)
 
 	// 1. Floor & perimeter walls (top of floor sits at Z = 0)
 	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Floor_TerminalSlab"),
-		FVector(0.0f, 0.0f, -20.0f), FVector(9200.0f, 7200.0f, 40.0f), AsphaltColor);
+		FVector(0.0f, 200.0f, -20.0f), FVector(9400.0f, 7800.0f, 40.0f), AsphaltColor);
 
 	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Wall_PerimeterNorth"),
-		FVector(0.0f, -3550.0f, 250.0f), FVector(9200.0f, 120.0f, 500.0f), ConcreteColor);
+		FVector(0.0f, -3550.0f, 250.0f), FVector(9400.0f, 120.0f, 500.0f), ConcreteColor);
 	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Wall_PerimeterSouth"),
-		FVector(0.0f, 3550.0f, 250.0f), FVector(9200.0f, 120.0f, 500.0f), ConcreteColor);
+		FVector(0.0f, 3950.0f, 250.0f), FVector(9400.0f, 120.0f, 500.0f), ConcreteColor);
 	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Wall_PerimeterWest"),
-		FVector(-4550.0f, 0.0f, 250.0f), FVector(120.0f, 7000.0f, 500.0f), ConcreteColor);
+		FVector(-4550.0f, 200.0f, 250.0f), FVector(120.0f, 7600.0f, 500.0f), ConcreteColor);
 	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Wall_PerimeterEast"),
-		FVector(4550.0f, 0.0f, 250.0f), FVector(120.0f, 7000.0f, 500.0f), ConcreteColor);
+		FVector(4550.0f, 200.0f, 250.0f), FVector(120.0f, 7600.0f, 500.0f), ConcreteColor);
 
 	// 2. Protected Runner & Warden Spawn Sightline Blockers
 	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Cover_RunnerSpawnShield"),
@@ -198,20 +199,59 @@ void AGlasslineTerminalBuilder::EnsureExchangeGrayboxBuilt(UWorld* World)
 	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Exchange_DispatchPillar_S"),
 		FVector(1550.0f, 950.0f, 180.0f), FVector(220.0f, 220.0f, 360.0f), ConcreteColor);
 
-	// 7. Site A: Exchange Relay Pedestal
+	// 6B. Site B: Array Elevated Deck (Z = 140 cm), Skybridge & Maintenance Tunnel
+	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Array_ElevatedDeck"),
+		FVector(750.0f, 2450.0f, 70.0f), FVector(1500.0f, 1100.0f, 140.0f), ConcreteColor, TEXT("Glassline_Array"));
+	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Array_RampWest"),
+		FVector(-280.0f, 2450.0f, 52.0f), FVector(610.0f, 380.0f, 44.0f), SteelColor, NAME_None, FRotator(14.04f, 0.0f, 0.0f));
+	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Array_RampEast"),
+		FVector(1780.0f, 2450.0f, 52.0f), FVector(610.0f, 380.0f, 44.0f), SteelColor, NAME_None, FRotator(-14.04f, 0.0f, 0.0f));
+	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Array_ServerRack_NW"),
+		FVector(420.0f, 2180.0f, 235.0f), FVector(160.0f, 180.0f, 190.0f), SteelColor);
+	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Array_ServerRack_SE"),
+		FVector(1080.0f, 2720.0f, 235.0f), FVector(160.0f, 180.0f, 190.0f), SteelColor);
+
+	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Skybridge_Deck"),
+		FVector(650.0f, 1515.0f, 70.0f), FVector(380.0f, 800.0f, 140.0f), SteelColor, TEXT("Glassline_Skybridge"));
+	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Skybridge_MidRamp"),
+		FVector(200.0f, 1280.0f, 52.0f), FVector(590.0f, 340.0f, 44.0f), SteelColor, NAME_None, FRotator(14.04f, 0.0f, 0.0f));
+	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Skybridge_Cover_01"),
+		FVector(515.0f, 1460.0f, 225.0f), FVector(90.0f, 90.0f, 170.0f), ConcreteColor);
+	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Skybridge_Cover_02"),
+		FVector(785.0f, 1700.0f, 225.0f), FVector(90.0f, 90.0f, 170.0f), ConcreteColor);
+
+	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Maintenance_WallDividerW"),
+		FVector(-2050.0f, 2000.0f, 180.0f), FVector(1000.0f, 120.0f, 360.0f), ConcreteColor, TEXT("Glassline_Maintenance"));
+	GlasslineGrayboxInternal::SpawnBoxBlock(World, CubeMesh, BaseMaterial, TEXT("Maintenance_WallDividerE"),
+		FVector(-600.0f, 2000.0f, 180.0f), FVector(1100.0f, 120.0f, 360.0f), ConcreteColor, TEXT("Glassline_Maintenance"));
+
+	// 7. Site A: Exchange Relay Pedestal & Site B: Array Relay Pedestal
 	{
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AGlasslineRelaySite* RelaySite = World->SpawnActor<AGlasslineRelaySite>(
+		AGlasslineRelaySite* RelaySiteA = World->SpawnActor<AGlasslineRelaySite>(
 			AGlasslineRelaySite::StaticClass(),
 			GetExchangeSiteLocation(),
 			FRotator::ZeroRotator,
 			Params);
-		if (RelaySite)
+		if (RelaySiteA)
 		{
-			RelaySite->ConfigureSite(EGlasslineSiteId::Exchange, 3.0f, 4.0f);
+			RelaySiteA->ConfigureSite(EGlasslineSiteId::Exchange, 3.0f, 4.0f);
 #if WITH_EDITOR
-			RelaySite->SetActorLabel(TEXT("SiteA_Exchange_Relay"));
+			RelaySiteA->SetActorLabel(TEXT("SiteA_Exchange_Relay"));
+#endif
+		}
+
+		AGlasslineRelaySite* RelaySiteB = World->SpawnActor<AGlasslineRelaySite>(
+			AGlasslineRelaySite::StaticClass(),
+			GetArraySiteLocation(),
+			FRotator::ZeroRotator,
+			Params);
+		if (RelaySiteB)
+		{
+			RelaySiteB->ConfigureSite(EGlasslineSiteId::Array, 3.0f, 4.0f);
+#if WITH_EDITOR
+			RelaySiteB->SetActorLabel(TEXT("SiteB_Array_Relay"));
 #endif
 		}
 	}
@@ -320,15 +360,15 @@ void AGlasslineTerminalBuilder::EnsureExchangeGrayboxBuilt(UWorld* World)
 		NavParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		ANavMeshBoundsVolume* NavVolume = World->SpawnActor<ANavMeshBoundsVolume>(
 			ANavMeshBoundsVolume::StaticClass(),
-			FVector(0.0f, 0.0f, 300.0f),
+			FVector(0.0f, 200.0f, 320.0f),
 			FRotator::ZeroRotator,
 			NavParams);
 		if (NavVolume)
 		{
 			UCubeBuilder* CubeBuilder = NewObject<UCubeBuilder>();
-			CubeBuilder->X = 9400.0f;
-			CubeBuilder->Y = 7400.0f;
-			CubeBuilder->Z = 1600.0f;
+			CubeBuilder->X = 9600.0f;
+			CubeBuilder->Y = 8200.0f;
+			CubeBuilder->Z = 1800.0f;
 			UActorFactory::CreateBrushForVolumeActor(NavVolume, CubeBuilder);
 			NavVolume->ReregisterAllComponents();
 #if WITH_EDITOR
@@ -377,6 +417,11 @@ FVector AGlasslineTerminalBuilder::GetExchangeSiteLocation()
 	return FVector(750.0f, 0.0f, 20.0f);
 }
 
+FVector AGlasslineTerminalBuilder::GetArraySiteLocation()
+{
+	return FVector(750.0f, 2450.0f, 145.0f);
+}
+
 FVector AGlasslineTerminalBuilder::GetStreetMarketWaypoint()
 {
 	return FVector(-1200.0f, -1150.0f, 90.0f);
@@ -385,6 +430,21 @@ FVector AGlasslineTerminalBuilder::GetStreetMarketWaypoint()
 FVector AGlasslineTerminalBuilder::GetServiceStairsWaypoint()
 {
 	return FVector(-1200.0f, 1150.0f, 90.0f);
+}
+
+FVector AGlasslineTerminalBuilder::GetSkybridgeWaypoint()
+{
+	return FVector(650.0f, 1580.0f, 225.0f);
+}
+
+FVector AGlasslineTerminalBuilder::GetMaintenanceTunnelWaypoint()
+{
+	return FVector(-1450.0f, 2650.0f, 90.0f);
+}
+
+FVector AGlasslineTerminalBuilder::GetArrayEastRampWaypoint()
+{
+	return FVector(2150.0f, 2450.0f, 90.0f);
 }
 
 bool AGlasslineTerminalBuilder::CaptureWorldCameraToPNG(

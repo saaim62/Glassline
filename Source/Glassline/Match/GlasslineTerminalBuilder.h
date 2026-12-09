@@ -20,8 +20,12 @@ public:
 	static TArray<FTransform> GetRunnerSpawnTransforms();
 	static TArray<FTransform> GetWardenSpawnTransforms();
 	static FVector GetExchangeSiteLocation();
+	static FVector GetArraySiteLocation();
 	static FVector GetStreetMarketWaypoint();
 	static FVector GetServiceStairsWaypoint();
+	static FVector GetSkybridgeWaypoint();
+	static FVector GetMaintenanceTunnelWaypoint();
+	static FVector GetArrayEastRampWaypoint();
 
 	/** Captures an opaque sRGB PNG from any world camera pose (works under Metal RHI). */
 	static bool CaptureWorldCameraToPNG(

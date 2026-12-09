@@ -46,6 +46,9 @@ public:
 	void BeginSprint();
 	void EndSprint();
 	void RequestWeaponSwapSlot(EGlasslineWeaponSlot NewSlot);
+	void TogglePrimarySidearmSlot();
+	void SetSelectedPrimaryWeapon(EGlasslineWeaponId NewPrimaryId);
+	EGlasslineWeaponId GetSelectedPrimaryWeaponId() const { return SelectedPrimaryWeaponId; }
 	void BeginObjectiveInteract();
 	void EndObjectiveInteract();
 
@@ -67,7 +70,9 @@ public:
 	const FString& GetCombatDisplayName() const { return DisplayName; }
 	EGlasslineWeaponSlot GetActiveWeaponSlot() const { return ActiveSlot; }
 
-	UGlasslineWeaponComponent* GetWeaponComponent() const { return WeaponComponent; }
+	UGlasslineWeaponComponent* GetWeaponComponent() const;
+	UGlasslineWeaponComponent* GetPrimaryWeaponComponent() const { return WeaponComponent; }
+	UGlasslineWeaponComponent* GetSidearmWeaponComponent() const { return SidearmWeaponComponent; }
 	UCameraComponent* GetFirstPersonCamera() const { return FirstPersonCamera; }
 	UStaticMeshComponent* GetHeadVisualMesh() const { return HeadVisualMesh; }
 	USkeletalMeshComponent* GetFirstPersonArmsMesh() const { return FirstPersonHandsMesh; }
@@ -81,9 +86,12 @@ public:
 
 	/** Allows tests/automation to pose the human character's first-person rig visibly for camera inspection. */
 	void SetFirstPersonPresentationVisibleForCapture(bool bVisible);
+	void SetBenchmarkInvulnerable(bool bInInvulnerable) { bBenchmarkInvulnerable = bInInvulnerable; }
 
 private:
 	void EnsureVisualAndAudioAssetsLoaded();
+	void RefreshActiveFirstPersonWeaponVisuals();
+	void UpdateMovementSpeedLimits();
 	void UpdateTeamAppearance();
 	void UpdateThirdPersonAnimation(float DeltaSeconds);
 	void UpdateFirstPersonWeaponTransform(float DeltaSeconds);
@@ -117,8 +125,14 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Glassline|FirstPerson", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UPointLightComponent> MuzzleFlashLight = nullptr;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Glassline|FirstPerson", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UPointLightComponent> ImpactFlashLight = nullptr;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Glassline|Character", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UGlasslineWeaponComponent> WeaponComponent = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Glassline|Character", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UGlasslineWeaponComponent> SidearmWeaponComponent = nullptr;
 
 	UPROPERTY(Transient)
 	TObjectPtr<USkeletalMesh> RunnerBodyMeshAsset = nullptr;
@@ -134,6 +148,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<USkeletalMesh> FPRifleMeshAsset = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMesh> FPSMGMeshAsset = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMesh> FPSidearmMeshAsset = nullptr;
 
 	// Cached 3P Wraith animations
 	UPROPERTY(Transient)
@@ -211,6 +231,18 @@ private:
 	TObjectPtr<USoundBase> Sound_Fire = nullptr;
 
 	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> Sound_FireSMG = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> Sound_FireSidearm = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> Sound_Hitmarker = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> Sound_Headshot = nullptr;
+
+	UPROPERTY(Transient)
 	TObjectPtr<USoundBase> Sound_DryFire = nullptr;
 
 	UPROPERTY(Transient)
@@ -233,11 +265,13 @@ private:
 	float Health = 100.0f;
 	float MaxHealth = 100.0f;
 	bool bAlive = true;
+	bool bBenchmarkInvulnerable = false;
 	bool bCarryingRelay = false;
 	bool bIsADS = false;
 	bool bIsSprinting = false;
 	bool bWantsInteract = false;
 	EGlasslineWeaponSlot ActiveSlot = EGlasslineWeaponSlot::Primary;
+	EGlasslineWeaponId SelectedPrimaryWeaponId = EGlasslineWeaponId::VX79_Kestrel;
 	FString DisplayName = TEXT("Operator");
 	TWeakObjectPtr<AGlasslineRelaySite> ActiveInteractSite;
 
@@ -248,6 +282,8 @@ private:
 	TWeakObjectPtr<UAnimSequence> Current1PLoopAnim;
 	float OneShot1PRemaining = 0.0f;
 	float MuzzleFlashRemaining = 0.0f;
+	float ImpactFlashRemaining = 0.0f;
+	float HitFlinchRemaining = 0.0f;
 	float FootstepTimer = 0.0f;
 	int32 ReloadAudioStage = 0; // 0=idle, 1=started, 2=mag_out played, 3=mag_in played, 4=bolt played
 	float MeshZOffsetCurrent = -88.0f;

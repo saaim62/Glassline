@@ -59,6 +59,21 @@ void UGlasslineWeaponComponent::ResetForRound()
 	ReserveAmmo = WeaponDef.InitialReserveAmmo;
 }
 
+float UGlasslineWeaponComponent::ComputeCurrentSpreadDegrees(bool bIsADS, float PlanarSpeed, bool bIsFalling, bool bIsSprinting) const
+{
+	float SpreadDeg = bIsADS ? WeaponDef.ADSSpreadDegrees : WeaponDef.HipSpreadDegrees;
+	if (bIsFalling || bIsSprinting)
+	{
+		SpreadDeg += WeaponDef.SprintOrAirSpreadDegrees;
+	}
+	else if (PlanarSpeed > 180.0f)
+	{
+		SpreadDeg += WeaponDef.StrafeSpreadBonusDegrees * (bIsADS ? 0.45f : 1.0f);
+	}
+	SpreadDeg += FMath::Min(1.8f, static_cast<float>(FMath::Max(0, ConsecutiveShots)) * 0.14f);
+	return SpreadDeg;
+}
+
 bool UGlasslineWeaponComponent::FireShot(
 	const FVector& MuzzleLocation,
 	const FRotator& AimRotation,
@@ -153,6 +168,7 @@ bool UGlasslineWeaponComponent::FireShot(
 			Spec.HitLocation = HitResult.ImpactPoint;
 			Spec.ShotDirection = ShotDir;
 			Spec.InstigatorActor = OwnerActor;
+			Spec.WeaponId = WeaponDef.WeaponId;
 
 			Damageable->ApplyGlasslineDamage(Spec);
 		}

@@ -27,6 +27,9 @@ struct GLASSLINE_API FGlasslineDamageSpec
 
 	UPROPERTY(BlueprintReadWrite, Category = "Glassline|Combat")
 	TObjectPtr<AActor> InstigatorActor = nullptr;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Glassline|Combat")
+	FName WeaponId = NAME_None;
 };
 
 USTRUCT(BlueprintType)

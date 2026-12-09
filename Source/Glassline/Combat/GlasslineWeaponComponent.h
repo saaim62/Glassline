@@ -15,6 +15,9 @@ struct GLASSLINE_API FGlasslineWeaponDefinition
 	FName WeaponId = FName(TEXT("VX79_Kestrel"));
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Weapon")
+	EGlasslineWeaponId WeaponEnumId = EGlasslineWeaponId::VX79_Kestrel;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Weapon")
 	FString DisplayName = TEXT("VX-79 Kestrel");
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Weapon")
@@ -68,9 +71,80 @@ struct GLASSLINE_API FGlasslineWeaponDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Weapon")
 	float RecoilRecoveryRate = 7.5f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Weapon")
+	float MoveSpeedMultiplier = 1.0f;
+
 	static FGlasslineWeaponDefinition MakeVX79KestrelRifle()
 	{
 		return FGlasslineWeaponDefinition();
+	}
+
+	static FGlasslineWeaponDefinition MakeKP9ViperSMG()
+	{
+		FGlasslineWeaponDefinition Def;
+		Def.WeaponId = FName(TEXT("KP9_Viper"));
+		Def.WeaponEnumId = EGlasslineWeaponId::KP9_Viper;
+		Def.DisplayName = TEXT("KP-9 Viper");
+		Def.Slot = EGlasslineWeaponSlot::Primary;
+		Def.MagazineCapacity = 36;
+		Def.InitialReserveAmmo = 108;
+		Def.FireIntervalSeconds = 0.068f;
+		Def.BaseDamage = 24.0f;
+		Def.HeadshotMultiplier = 1.75f;
+		Def.MaxRangeCm = 9000.0f;
+		Def.ReloadDurationSeconds = 1.65f;
+		Def.HipSpreadDegrees = 0.72f;
+		Def.ADSSpreadDegrees = 0.30f;
+		Def.StrafeSpreadBonusDegrees = 0.42f;
+		Def.SprintOrAirSpreadDegrees = 2.4f;
+		Def.HipFOV = 90.0f;
+		Def.ADSFOV = 76.0f;
+		Def.VerticalRecoilKick = 0.38f;
+		Def.HorizontalRecoilKick = 0.24f;
+		Def.RecoilRecoveryRate = 9.0f;
+		Def.MoveSpeedMultiplier = 1.05f;
+		return Def;
+	}
+
+	static FGlasslineWeaponDefinition MakeS4TalonSidearm()
+	{
+		FGlasslineWeaponDefinition Def;
+		Def.WeaponId = FName(TEXT("S4_Talon"));
+		Def.WeaponEnumId = EGlasslineWeaponId::S4_Talon;
+		Def.DisplayName = TEXT("S-4 Talon");
+		Def.Slot = EGlasslineWeaponSlot::Sidearm;
+		Def.MagazineCapacity = 15;
+		Def.InitialReserveAmmo = 60;
+		Def.FireIntervalSeconds = 0.16f;
+		Def.BaseDamage = 38.0f;
+		Def.HeadshotMultiplier = 2.15f;
+		Def.MaxRangeCm = 9500.0f;
+		Def.ReloadDurationSeconds = 1.35f;
+		Def.HipSpreadDegrees = 0.62f;
+		Def.ADSSpreadDegrees = 0.22f;
+		Def.StrafeSpreadBonusDegrees = 0.38f;
+		Def.SprintOrAirSpreadDegrees = 2.1f;
+		Def.HipFOV = 90.0f;
+		Def.ADSFOV = 78.0f;
+		Def.VerticalRecoilKick = 0.62f;
+		Def.HorizontalRecoilKick = 0.12f;
+		Def.RecoilRecoveryRate = 8.5f;
+		Def.MoveSpeedMultiplier = 1.08f;
+		return Def;
+	}
+
+	static FGlasslineWeaponDefinition MakeForWeaponId(EGlasslineWeaponId Id)
+	{
+		switch (Id)
+		{
+		case EGlasslineWeaponId::KP9_Viper:
+			return MakeKP9ViperSMG();
+		case EGlasslineWeaponId::S4_Talon:
+			return MakeS4TalonSidearm();
+		case EGlasslineWeaponId::VX79_Kestrel:
+		default:
+			return MakeVX79KestrelRifle();
+		}
 	}
 };
 
@@ -126,6 +200,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Glassline|Weapon")
 	bool DidLastTriggerDryFire() const { return bLastTriggerDryFired; }
+
+	UFUNCTION(BlueprintPure, Category = "Glassline|Weapon")
+	float ComputeCurrentSpreadDegrees(bool bIsADS, float PlanarSpeed, bool bIsFalling, bool bIsSprinting) const;
 
 private:
 	void CommitReload();

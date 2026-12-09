@@ -1,0 +1,34 @@
+{
+  "assetCredits": {
+    "pass": true,
+    "creditedRowCount": 26,
+    "errors": []
+  },
+  "mapAndPackaging": {
+    "pass": true,
+    "errors": []
+  },
+  "automationTests": {
+    "pass": true,
+    "verifiedTests": [
+      "Glassline.Art.CharacterAndWeaponProof",
+      "Glassline.QA.SliceIndependentAudit",
+      "Glassline.Release.MapEntrancesAndNavMeshAudit",
+      "Glassline.Release.ThreeWeaponsSwapCancelAndSettings",
+      "Glassline.Release.TwentyFixedSeedBotRounds",
+      "Glassline.Release.TwoSiteHalftimeAndSuddenDeath",
+      "Glassline.Rules.DeterministicRoundAndPrecedence",
+      "Glassline.Slice.ThreeConsecutiveRoundsAndReset",
+      "Glassline.Slice.TimerExpiryAndWeaponReloadRules"
+    ],
+    "errors": []
+  },
+  "releaseBundleAndEvidence": {
+    "pass": true,
+    "perfRunCount": 3,
+    "screenshotCount": 5,
+    "settingsPersisted": true,
+    "errors": []
+  },
+  "overallPass": true
+}

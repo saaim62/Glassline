@@ -132,3 +132,19 @@ public:
 	virtual FGlasslineMatchSnapshot GetMatchSnapshot() const = 0;
 	virtual FGlasslineMatchRulesConfig GetMatchRulesConfig() const = 0;
 };
+
+UINTERFACE(MinimalAPI, BlueprintType)
+class UGlasslineTacticalMapQuery : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class GLASSLINE_API IGlasslineTacticalMapQuery
+{
+	GENERATED_BODY()
+
+public:
+	virtual TArray<EGlasslineSiteId> GetActiveObjectiveSites() const = 0;
+	virtual FVector GetObjectiveSiteWorldLocation(EGlasslineSiteId SiteId) const = 0;
+	virtual TArray<FVector> GetTacticalApproachWaypoints(EGlasslineSiteId SiteId, EGlasslineTeam Team, int32 EntranceIndex) const = 0;
+};
