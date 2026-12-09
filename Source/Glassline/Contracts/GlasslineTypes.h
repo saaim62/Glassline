@@ -65,7 +65,37 @@ enum class EGlasslineWeaponId : uint8
 	None = 0,
 	VX79_Kestrel = 1,
 	KP9_Viper = 2,
-	S4_Talon = 3
+	S4_Talon = 3,
+	P8_Wren,
+	P14_Osprey,
+	P45_Rook,
+	P57_Kite,
+	P2_Twin,
+	S12_Bulwark,
+	S18_Hail,
+	K10_Whisper,
+	K5_Metro,
+	K45_Rivet,
+	K90_Swarm,
+	R16_Citadel,
+	R22_Lynx,
+	R44_Jackal,
+	R61_Merlin,
+	R70_Apex,
+	M7_Ranger,
+	M50_Titan,
+	M12_Oracle,
+	M40_Rail,
+	L60_Forge
+};
+
+UENUM(BlueprintType)
+enum class EGlasslineArena : uint8
+{
+	Terminal = 0,
+	FreightYard,
+	CoolingWorks,
+	SunbreakDistrict
 };
 
 UENUM(BlueprintType)

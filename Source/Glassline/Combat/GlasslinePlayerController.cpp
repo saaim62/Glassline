@@ -11,6 +11,7 @@
 #include "Match/GlasslineGameState.h"
 #include "Match/GlasslineTerminalBuilder.h"
 #include "UI/GlasslineHUD.h"
+#include "UObject/Class.h"
 
 AGlasslinePlayerController::AGlasslinePlayerController()
 {
@@ -75,42 +76,85 @@ void AGlasslinePlayerController::PlayerTick(float DeltaTime)
 	}
 
 	const AGlasslineGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AGlasslineGameMode>() : nullptr;
-	const bool bInMenuOrPause = (GM && GM->IsWaitingInMainMenu()) || bPauseMenuOpen;
+	const AGlasslineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AGlasslineGameState>() : nullptr;
+	const bool bMatchComplete = GS && GS->GetMatchSnapshot().Phase == EGlasslineMatchPhase::MatchComplete;
+	const bool bResultsVisible = bMatchComplete && !bPauseMenuOpen;
+	if (bResultsVisible && (bLoadoutPanelOpen || !bShowMouseCursor))
+	{
+		bLoadoutPanelOpen = false;
+		bFiringHeld = false;
+		bShowMouseCursor = true;
+		FInputModeGameAndUI Mode;
+		Mode.SetHideCursorDuringCapture(false);
+		SetInputMode(Mode);
+	}
 
-	// Handle WASD directly when held cleanly
 	if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
 	{
-		if (!bInMenuOrPause && Char->IsCombatAlive())
+		if (AllowsCombatInput())
 		{
 			const float Fwd = (IsInputKeyDown(EKeys::W) ? 1.0f : 0.0f) - (IsInputKeyDown(EKeys::S) ? 1.0f : 0.0f);
 			const float Right = (IsInputKeyDown(EKeys::D) ? 1.0f : 0.0f) - (IsInputKeyDown(EKeys::A) ? 1.0f : 0.0f);
-			if (!FMath::IsNearlyZero(Fwd))
-			{
-				Char->MoveForwardInput(Fwd);
-			}
-			if (!FMath::IsNearlyZero(Right))
-			{
-				Char->MoveRightInput(Right);
-			}
+			Char->MoveForwardInput(Fwd);
+			Char->MoveRightInput(Right);
 			if (bFiringHeld)
 			{
 				Char->FireWeaponOnce();
 			}
 		}
-		else if (!bInMenuOrPause)
+		else if (!Char->IsCombatAlive() && (!GM || !GM->IsWaitingInMainMenu()) && !bPauseMenuOpen)
 		{
+			if (bLoadoutPanelOpen)
+			{
+				SetLoadoutOpen(false);
+			}
 			UpdateSpectatorTarget();
 		}
 	}
 
-	HUDStateChangedDelegate.Broadcast(GetHUDState());
+	PublishHUDChanges();
+}
+
+void AGlasslinePlayerController::PublishHUDChanges()
+{
+	if (!HUDStateChangedDelegate.IsBound())
+	{
+		LastPublishedHUD.Reset();
+		return;
+	}
+
+	FGlasslineHUDState State = GetHUDState();
+	State.Match.PhaseTimeRemaining = FMath::CeilToFloat(State.Match.PhaseTimeRemaining);
+	State.Match.Objective.RelayTimeRemaining = FMath::CeilToFloat(State.Match.Objective.RelayTimeRemaining);
+	State.Match.Objective.InteractionProgress = FMath::RoundToFloat(State.Match.Objective.InteractionProgress * 100.0f) * 0.01f;
+	State.ReloadProgress = FMath::RoundToFloat(State.ReloadProgress * 100.0f) * 0.01f;
+	State.CurrentSpreadDegrees = FMath::RoundToFloat(State.CurrentSpreadDegrees * 10.0f) * 0.1f;
+	State.DamageFlashAlpha = FMath::RoundToFloat(State.DamageFlashAlpha * 10.0f) * 0.1f;
+	for (FGlasslineKillfeedEntry& Entry : State.Killfeed)
+	{
+		Entry.TimeRemaining = FMath::CeilToFloat(Entry.TimeRemaining);
+	}
+	if (!LastPublishedHUD.IsSet()
+		|| !FGlasslineHUDState::StaticStruct()->CompareScriptStruct(&LastPublishedHUD.GetValue(), &State, 0))
+	{
+		LastPublishedHUD = State;
+		HUDStateChangedDelegate.Broadcast(State);
+	}
+}
+
+bool AGlasslinePlayerController::AllowsCombatInput() const
+{
+	const AGlasslineGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AGlasslineGameMode>() : nullptr;
+	const AGlasslineCharacter* Char = OwnedCombatCharacter.Get();
+	return !bLoadoutPanelOpen && !bPauseMenuOpen && (!GM || !GM->IsWaitingInMainMenu()) && Char && Char->IsCombatAlive();
 }
 
 void AGlasslinePlayerController::AssignRoundCharacter(AGlasslineCharacter* InCharacter)
 {
 	OwnedCombatCharacter = InCharacter;
 	SpectatedTeammateName.Empty();
-	bLoadoutPanelOpen = false;
+	bFiringHeld = false;
+	SetLoadoutOpen(false);
 	if (InCharacter)
 	{
 		if (GetPawn() != InCharacter)
@@ -130,7 +174,7 @@ void AGlasslinePlayerController::NotifyDealtDamage(bool bWasHeadshot, bool bElim
 
 void AGlasslinePlayerController::NotifyTookDamage(const FVector& HitLocation, AActor* InstigatorActor)
 {
-	DamageFlashAlpha = 0.85f;
+	DamageFlashAlpha = 0.72f;
 	if (const AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
 	{
 		const FVector SourceLoc = InstigatorActor ? InstigatorActor->GetActorLocation() : HitLocation;
@@ -151,6 +195,7 @@ FGlasslineHUDState AGlasslinePlayerController::GetHUDState() const
 	if (GS)
 	{
 		State.Match = GS->GetMatchSnapshot();
+		State.ActiveArena = GS->GetArena();
 		State.ScoreboardRows = GS->GetScoreboardRows();
 		State.Killfeed = GS->GetKillfeed();
 
@@ -159,7 +204,9 @@ FGlasslineHUDState AGlasslinePlayerController::GetHUDState() const
 		{
 			FGlasslineSiteWaypoint WP;
 			WP.SiteId = SiteId;
-			WP.Label = (SiteId == EGlasslineSiteId::Array) ? TEXT("[B] ARRAY") : TEXT("[A] EXCHANGE");
+			WP.Label = FString::Printf(TEXT("[%s] %s"),
+				SiteId == EGlasslineSiteId::Array ? TEXT("B") : TEXT("A"),
+				AGlasslineTerminalBuilder::GetArenaSiteName(State.ActiveArena, SiteId));
 			WP.WorldLocation = GS->GetObjectiveSiteWorldLocation(SiteId) + FVector(0.0f, 0.0f, 170.0f);
 			WP.bIsActiveRelaySite = (State.Match.Phase == EGlasslineMatchPhase::RelayActive && State.Match.Objective.TargetSite == SiteId);
 			State.SiteWaypoints.Add(WP);
@@ -170,7 +217,9 @@ FGlasslineHUDState AGlasslinePlayerController::GetHUDState() const
 	State.bInMainMenu = (GM && GM->IsWaitingInMainMenu());
 	State.bInPauseMenu = bPauseMenuOpen;
 	State.bScoreboardOpen = bScoreboardHeld;
-	State.bLoadoutPanelOpen = bLoadoutPanelOpen || (State.Match.Phase == EGlasslineMatchPhase::Preparation && !State.bInMainMenu);
+	State.bLoadoutPanelOpen = bLoadoutPanelOpen;
+	State.SelectedArena = Settings.PreferredArena;
+	State.SelectedSidearm = Settings.PreferredSidearm;
 	State.ActiveDifficulty = Settings.PreferredDifficulty;
 	State.ActiveVideoPreset = Settings.VideoPreset;
 	State.ActiveFrameRateCap = Settings.FrameRateCap;
@@ -187,12 +236,12 @@ FGlasslineHUDState AGlasslinePlayerController::GetHUDState() const
 
 	if (const AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
 	{
-		State.LocalPlayerTeam = Char->GetCombatTeam();
+		State.LocalPlayerTeam = State.bInMainMenu ? Settings.PreferredTeam : Char->GetCombatTeam();
 		State.Health = Char->GetHealth();
 		State.MaxHealth = Char->GetMaxHealth();
 		State.bIsSpectating = !Char->IsCombatAlive();
 		State.bCarryingRelay = Char->IsCarryingRelay();
-		State.SelectedPrimaryWeapon = Char->GetSelectedPrimaryWeaponId();
+		State.SelectedPrimaryWeapon = State.bInMainMenu ? Settings.PreferredPrimaryWeapon : Char->GetSelectedPrimaryWeaponId();
 		State.SpectatedTeammateName = SpectatedTeammateName;
 
 		if (const UGlasslineWeaponComponent* Weapon = Char->GetWeaponComponent())
@@ -231,7 +280,7 @@ void AGlasslinePlayerController::OnMoveRight(float Value)
 void AGlasslinePlayerController::OnLookYaw(float Value)
 {
 	const AGlasslineGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AGlasslineGameMode>() : nullptr;
-	if ((GM && GM->IsWaitingInMainMenu()) || bPauseMenuOpen)
+	if ((GM && GM->IsWaitingInMainMenu()) || bPauseMenuOpen || bLoadoutPanelOpen)
 	{
 		return;
 	}
@@ -241,7 +290,7 @@ void AGlasslinePlayerController::OnLookYaw(float Value)
 void AGlasslinePlayerController::OnLookPitch(float Value)
 {
 	const AGlasslineGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AGlasslineGameMode>() : nullptr;
-	if ((GM && GM->IsWaitingInMainMenu()) || bPauseMenuOpen)
+	if ((GM && GM->IsWaitingInMainMenu()) || bPauseMenuOpen || bLoadoutPanelOpen)
 	{
 		return;
 	}
@@ -261,28 +310,23 @@ void AGlasslinePlayerController::OnFirePressed()
 			float MX = 0.0f, MY = 0.0f;
 			if (GetMousePosition(MX, MY))
 			{
-				const EGlasslineUIAction Act = GHud->HitTestButton(MX, MY);
-				if (Act != EGlasslineUIAction::None)
+				const FGlasslineUIButtonRect Button = GHud->HitTestButton(MX, MY);
+				if (Button.Action != EGlasslineUIAction::None)
 				{
-					ExecuteUIAction(static_cast<uint8>(Act));
-					return;
+					ExecuteUIAction(static_cast<uint8>(Button.Action), Button.WeaponId);
 				}
 			}
 		}
-		if (GM && GM->IsWaitingInMainMenu())
-		{
-			return;
-		}
-		if (bPauseMenuOpen)
-		{
-			return;
-		}
+		return;
 	}
-
-	bFiringHeld = true;
-	if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
+	if (AllowsCombatInput())
 	{
-		Char->FireWeaponOnce();
+		if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
+		{
+			const UGlasslineWeaponComponent* Weapon = Char->GetWeaponComponent();
+			bFiringHeld = Weapon && Weapon->GetDefinition().bAutomatic;
+			Char->FireWeaponOnce();
+		}
 	}
 }
 
@@ -293,7 +337,7 @@ void AGlasslinePlayerController::OnFireReleased()
 
 void AGlasslinePlayerController::OnADSPressed()
 {
-	if (bPauseMenuOpen)
+	if (!AllowsCombatInput())
 	{
 		return;
 	}
@@ -313,6 +357,10 @@ void AGlasslinePlayerController::OnADSReleased()
 
 void AGlasslinePlayerController::OnReloadPressed()
 {
+	if (!AllowsCombatInput())
+	{
+		return;
+	}
 	if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
 	{
 		Char->StartWeaponReload();
@@ -321,6 +369,10 @@ void AGlasslinePlayerController::OnReloadPressed()
 
 void AGlasslinePlayerController::OnSprintPressed()
 {
+	if (!AllowsCombatInput())
+	{
+		return;
+	}
 	if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
 	{
 		Char->BeginSprint();
@@ -337,6 +389,10 @@ void AGlasslinePlayerController::OnSprintReleased()
 
 void AGlasslinePlayerController::OnCrouchPressed()
 {
+	if (!AllowsCombatInput())
+	{
+		return;
+	}
 	if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
 	{
 		Char->BeginCrouchInput();
@@ -353,6 +409,10 @@ void AGlasslinePlayerController::OnCrouchReleased()
 
 void AGlasslinePlayerController::OnJumpPressed()
 {
+	if (!AllowsCombatInput())
+	{
+		return;
+	}
 	if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
 	{
 		Char->JumpInput();
@@ -361,6 +421,10 @@ void AGlasslinePlayerController::OnJumpPressed()
 
 void AGlasslinePlayerController::OnInteractPressed()
 {
+	if (!AllowsCombatInput())
+	{
+		return;
+	}
 	if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
 	{
 		Char->BeginObjectiveInteract();
@@ -377,6 +441,10 @@ void AGlasslinePlayerController::OnInteractReleased()
 
 void AGlasslinePlayerController::OnSelectPrimary()
 {
+	if (!AllowsCombatInput())
+	{
+		return;
+	}
 	if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
 	{
 		Char->RequestWeaponSwapSlot(EGlasslineWeaponSlot::Primary);
@@ -385,6 +453,10 @@ void AGlasslinePlayerController::OnSelectPrimary()
 
 void AGlasslinePlayerController::OnSelectSidearm()
 {
+	if (!AllowsCombatInput())
+	{
+		return;
+	}
 	if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
 	{
 		Char->RequestWeaponSwapSlot(EGlasslineWeaponSlot::Sidearm);
@@ -393,26 +465,98 @@ void AGlasslinePlayerController::OnSelectSidearm()
 
 void AGlasslinePlayerController::OnQuickSwap()
 {
+	if (!AllowsCombatInput())
+	{
+		return;
+	}
 	if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
 	{
 		Char->TogglePrimarySidearmSlot();
 	}
 }
 
+void AGlasslinePlayerController::SetLoadoutOpen(bool bOpen)
+{
+	bLoadoutPanelOpen = bOpen;
+	bFiringHeld = false;
+	const AGlasslineGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AGlasslineGameMode>() : nullptr;
+	const AGlasslineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AGlasslineGameState>() : nullptr;
+	const bool bResultsOpen = GS && GS->GetMatchSnapshot().Phase == EGlasslineMatchPhase::MatchComplete;
+	bShowMouseCursor = bOpen || bPauseMenuOpen || bResultsOpen || (GM && GM->IsWaitingInMainMenu());
+	if (bShowMouseCursor)
+	{
+		FInputModeGameAndUI Mode;
+		Mode.SetHideCursorDuringCapture(false);
+		SetInputMode(Mode);
+	}
+	else
+	{
+		FInputModeGameOnly Mode;
+		SetInputMode(Mode);
+	}
+}
+
 void AGlasslinePlayerController::OnToggleLoadout()
 {
-	bLoadoutPanelOpen = !bLoadoutPanelOpen;
-	bShowMouseCursor = bLoadoutPanelOpen || bPauseMenuOpen;
+	const AGlasslineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AGlasslineGameState>() : nullptr;
+	if (bLoadoutPanelOpen || (AllowsCombatInput() && GS
+		&& GS->GetMatchSnapshot().Phase != EGlasslineMatchPhase::MatchComplete))
+	{
+		const bool bOpening = !bLoadoutPanelOpen;
+		if (bOpening)
+		{
+			if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
+			{
+				Char->EndADS();
+				Char->EndSprint();
+				Char->EndObjectiveInteract();
+			}
+		}
+		SetLoadoutOpen(bOpening);
+	}
+}
+
+void AGlasslinePlayerController::SelectLoadoutWeapon(EGlasslineWeaponId WeaponId)
+{
+	const FGlasslineWeaponDefinition* Definition = FGlasslineWeaponDefinition::Find(WeaponId);
+	AGlasslineCharacter* Character = OwnedCombatCharacter.Get();
+	const AGlasslineGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AGlasslineGameMode>() : nullptr;
+	const AGlasslineGameState* GS = GetWorld() ? GetWorld()->GetGameState<AGlasslineGameState>() : nullptr;
+	if (!Definition || !Character || !Character->IsCombatAlive() || !GS || bPauseMenuOpen
+		|| (GM && GM->IsWaitingInMainMenu()) || GS->GetMatchSnapshot().Phase == EGlasslineMatchPhase::MatchComplete)
+	{
+		return;
+	}
+
+	const UGlasslineWeaponComponent* ActiveWeapon = Character->GetWeaponComponent();
+	if (ActiveWeapon && ActiveWeapon->GetDefinition().WeaponEnumId != WeaponId)
+	{
+		Character->CancelWeaponReload();
+	}
+	FGlasslinePersistedSettings Settings = UGlasslineUserSettingsLibrary::Get();
+	if (Definition->Slot == EGlasslineWeaponSlot::Sidearm)
+	{
+		Settings.PreferredSidearm = WeaponId;
+		Character->SetSelectedSidearm(WeaponId);
+	}
+	else
+	{
+		Settings.PreferredPrimaryWeapon = WeaponId;
+		Character->SetSelectedPrimaryWeapon(WeaponId);
+	}
+	Character->RequestWeaponSwapSlot(Definition->Slot);
+	UGlasslineUserSettingsLibrary::SetAndSave(Settings, false, true);
+	SetLoadoutOpen(false);
 }
 
 void AGlasslinePlayerController::OnSelectVX79()
 {
-	ExecuteUIAction(static_cast<uint8>(EGlasslineUIAction::SelectVX79));
+	SelectLoadoutWeapon(EGlasslineWeaponId::VX79_Kestrel);
 }
 
 void AGlasslinePlayerController::OnSelectKP9()
 {
-	ExecuteUIAction(static_cast<uint8>(EGlasslineUIAction::SelectKP9));
+	SelectLoadoutWeapon(EGlasslineWeaponId::KP9_Viper);
 }
 
 void AGlasslinePlayerController::OnTogglePause()
@@ -424,8 +568,7 @@ void AGlasslinePlayerController::OnTogglePause()
 	}
 	if (bLoadoutPanelOpen)
 	{
-		bLoadoutPanelOpen = false;
-		bShowMouseCursor = false;
+		SetLoadoutOpen(false);
 		return;
 	}
 	bPauseMenuOpen = !bPauseMenuOpen;
@@ -496,10 +639,16 @@ void AGlasslinePlayerController::AdjustSettingAndSave(
 		{
 			S.VideoPreset = EGlasslineGraphicsPreset::Visual;
 		}
+		else if (S.VideoPreset == EGlasslineGraphicsPreset::Visual)
+		{
+			S.VideoPreset = EGlasslineGraphicsPreset::VisualUltra;
+		}
 		else
 		{
 			S.VideoPreset = EGlasslineGraphicsPreset::CompetitiveLow;
 		}
+		S.FrameRateCap = (S.VideoPreset == EGlasslineGraphicsPreset::Visual
+			|| S.VideoPreset == EGlasslineGraphicsPreset::VisualUltra) ? 60.0f : 120.0f;
 	}
 	if (bCycleFPS)
 	{
@@ -546,10 +695,10 @@ void AGlasslinePlayerController::AdjustSettingAndSave(
 			: EGlasslineWeaponId::VX79_Kestrel;
 	}
 
-	UGlasslineUserSettingsLibrary::SetAndSave(S, true, true);
+	UGlasslineUserSettingsLibrary::SetAndSave(S, bCyclePreset || bCycleFPS, true);
 }
 
-void AGlasslinePlayerController::ExecuteUIAction(uint8 RawAction)
+void AGlasslinePlayerController::ExecuteUIAction(uint8 RawAction, EGlasslineWeaponId WeaponId)
 {
 	const EGlasslineUIAction Action = static_cast<EGlasslineUIAction>(RawAction);
 	AGlasslineGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AGlasslineGameMode>() : nullptr;
@@ -631,30 +780,15 @@ void AGlasslinePlayerController::ExecuteUIAction(uint8 RawAction)
 			GM->ReturnToMainMenu();
 		}
 		break;
-	case EGlasslineUIAction::SelectVX79:
-		{
-			FGlasslinePersistedSettings Updated = UGlasslineUserSettingsLibrary::Get();
-			Updated.PreferredPrimaryWeapon = EGlasslineWeaponId::VX79_Kestrel;
-			UGlasslineUserSettingsLibrary::SetAndSave(Updated, false, true);
-			if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
-			{
-				Char->SetSelectedPrimaryWeapon(EGlasslineWeaponId::VX79_Kestrel);
-				Char->RequestWeaponSwapSlot(EGlasslineWeaponSlot::Primary);
-			}
-			bLoadoutPanelOpen = false;
-		}
+	case EGlasslineUIAction::SelectWeapon:
+		SelectLoadoutWeapon(WeaponId);
 		break;
-	case EGlasslineUIAction::SelectKP9:
+	case EGlasslineUIAction::MenuCycleArena:
+		if (GM && GM->IsWaitingInMainMenu())
 		{
-			FGlasslinePersistedSettings Updated = UGlasslineUserSettingsLibrary::Get();
-			Updated.PreferredPrimaryWeapon = EGlasslineWeaponId::KP9_Viper;
+			FGlasslinePersistedSettings Updated = S;
+			Updated.PreferredArena = AGlasslineTerminalBuilder::GetNextArena(S.PreferredArena);
 			UGlasslineUserSettingsLibrary::SetAndSave(Updated, false, true);
-			if (AGlasslineCharacter* Char = OwnedCombatCharacter.Get())
-			{
-				Char->SetSelectedPrimaryWeapon(EGlasslineWeaponId::KP9_Viper);
-				Char->RequestWeaponSwapSlot(EGlasslineWeaponSlot::Primary);
-			}
-			bLoadoutPanelOpen = false;
 		}
 		break;
 	case EGlasslineUIAction::ResultsRematch:

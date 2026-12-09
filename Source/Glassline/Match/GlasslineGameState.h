@@ -36,6 +36,9 @@ public:
 	virtual FGlasslineMatchRulesConfig GetMatchRulesConfig() const override { return RulesConfig; }
 	//~ End IGlasslineMatchStateProvider
 
+	void SetArena(EGlasslineArena InArena) { Arena = InArena; }
+	EGlasslineArena GetArena() const { return Arena; }
+
 	//~ IGlasslineTacticalMapQuery interface
 	virtual TArray<EGlasslineSiteId> GetActiveObjectiveSites() const override;
 	virtual FVector GetObjectiveSiteWorldLocation(EGlasslineSiteId SiteId) const override;
@@ -59,6 +62,7 @@ public:
 	AGlasslineDroppedRelay* GetActiveDroppedRelay() const;
 
 private:
+	EGlasslineArena Arena = EGlasslineArena::Terminal;
 	FGlasslineMatchSnapshot MatchSnapshot;
 	FGlasslineMatchRulesConfig RulesConfig;
 	TArray<FGlasslineNoiseEvent> NoiseEvents;

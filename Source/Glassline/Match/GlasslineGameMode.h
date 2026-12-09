@@ -97,6 +97,7 @@ private:
 	TObjectPtr<USoundBase> Sound_RelayAlert = nullptr;
 
 	bool bMatchStarted = false;
+	EGlasslineArena ActiveArena = EGlasslineArena::Terminal;
 	bool bWaitingInMainMenu = false;
 	bool bBotOnlyMatch = false;
 	bool bSliceTestConfigured = false;

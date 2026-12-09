@@ -11,13 +11,15 @@ TArray<EGlasslineSiteId> AGlasslineGameState::GetActiveObjectiveSites() const
 
 FVector AGlasslineGameState::GetObjectiveSiteWorldLocation(EGlasslineSiteId SiteId) const
 {
-	return (SiteId == EGlasslineSiteId::Array)
-		? AGlasslineTerminalBuilder::GetArraySiteLocation()
-		: AGlasslineTerminalBuilder::GetExchangeSiteLocation();
+	return AGlasslineTerminalBuilder::GetArenaSiteLocation(Arena, SiteId);
 }
 
 TArray<FVector> AGlasslineGameState::GetTacticalApproachWaypoints(EGlasslineSiteId SiteId, EGlasslineTeam Team, int32 EntranceIndex) const
 {
+	if (Arena != EGlasslineArena::Terminal)
+	{
+		return AGlasslineTerminalBuilder::GetArenaApproach(Arena, SiteId, Team, EntranceIndex);
+	}
 	TArray<FVector> Waypoints;
 	const int32 Lane = FMath::Abs(EntranceIndex) % 2;
 	if (Team == EGlasslineTeam::Runners)

@@ -24,10 +24,10 @@ struct GLASSLINE_API FGlasslinePersistedSettings
 	float MasterVolume = 0.85f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Settings")
-	EGlasslineGraphicsPreset VideoPreset = EGlasslineGraphicsPreset::Performance;
+	EGlasslineGraphicsPreset VideoPreset = EGlasslineGraphicsPreset::Visual;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Settings")
-	float FrameRateCap = 120.0f;
+	float FrameRateCap = 60.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Settings")
 	EGlasslineTeam PreferredTeam = EGlasslineTeam::Runners;
@@ -37,6 +37,12 @@ struct GLASSLINE_API FGlasslinePersistedSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Settings")
 	EGlasslineWeaponId PreferredPrimaryWeapon = EGlasslineWeaponId::VX79_Kestrel;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Settings")
+	EGlasslineWeaponId PreferredSidearm = EGlasslineWeaponId::S4_Talon;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Settings")
+	EGlasslineArena PreferredArena = EGlasslineArena::Terminal;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Settings")
 	FName ReloadKeyName = FName(TEXT("R"));

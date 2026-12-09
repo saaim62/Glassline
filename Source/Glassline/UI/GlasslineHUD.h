@@ -25,9 +25,9 @@ enum class EGlasslineUIAction : uint8
 	PauseResume,
 	PauseRestartMatch,
 	PauseMainMenu,
-	SelectVX79,
-	SelectKP9,
-	ResultsRematch
+	SelectWeapon,
+	ResultsRematch,
+	MenuCycleArena
 };
 
 USTRUCT()
@@ -38,6 +38,7 @@ struct GLASSLINE_API FGlasslineUIButtonRect
 	FVector2D Min = FVector2D::ZeroVector;
 	FVector2D Max = FVector2D::ZeroVector;
 	EGlasslineUIAction Action = EGlasslineUIAction::None;
+	EGlasslineWeaponId WeaponId = EGlasslineWeaponId::None;
 };
 
 /**
@@ -53,12 +54,12 @@ class GLASSLINE_API AGlasslineHUD : public AHUD
 public:
 	virtual void DrawHUD() override;
 
-	EGlasslineUIAction HitTestButton(float ScreenX, float ScreenY) const;
+	FGlasslineUIButtonRect HitTestButton(float ScreenX, float ScreenY) const;
 
 private:
-	void RegisterButtonRect(float X, float Y, float W, float H, EGlasslineUIAction Action);
+	void RegisterButtonRect(float X, float Y, float W, float H, EGlasslineUIAction Action, EGlasslineWeaponId WeaponId);
 	void DrawPanelBox(float X, float Y, float W, float H, const FLinearColor& Fill, const FLinearColor& Border);
-	void DrawActionButton(float X, float Y, float W, float H, const FString& Label, const FLinearColor& Accent, EGlasslineUIAction Action, bool bHighlighted = false);
+	void DrawActionButton(float X, float Y, float W, float H, const FString& Label, const FLinearColor& Accent, EGlasslineUIAction Action, bool bHighlighted = false, EGlasslineWeaponId WeaponId = EGlasslineWeaponId::None);
 
 	void DrawMainMenuOverlay(const FGlasslineHUDState& State, float W, float H);
 	void DrawPauseMenuOverlay(const FGlasslineHUDState& State, float W, float H);

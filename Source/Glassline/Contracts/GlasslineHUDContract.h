@@ -109,6 +109,15 @@ struct GLASSLINE_API FGlasslineHUDState
 	EGlasslineWeaponId SelectedPrimaryWeapon = EGlasslineWeaponId::VX79_Kestrel;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
+	EGlasslineWeaponId SelectedSidearm = EGlasslineWeaponId::S4_Talon;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
+	EGlasslineArena SelectedArena = EGlasslineArena::Terminal;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
+	EGlasslineArena ActiveArena = EGlasslineArena::Terminal;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
 	float ReloadProgress = 0.0f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
@@ -154,10 +163,10 @@ struct GLASSLINE_API FGlasslineHUDState
 	EGlasslineDifficultyPreset ActiveDifficulty = EGlasslineDifficultyPreset::Standard;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
-	EGlasslineGraphicsPreset ActiveVideoPreset = EGlasslineGraphicsPreset::Performance;
+	EGlasslineGraphicsPreset ActiveVideoPreset = EGlasslineGraphicsPreset::Visual;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
-	float ActiveFrameRateCap = 120.0f;
+	float ActiveFrameRateCap = 60.0f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
 	float MouseSensitivity = 1.0f;

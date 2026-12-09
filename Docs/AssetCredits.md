@@ -34,3 +34,15 @@ All external and original assets shipped in Glassline must comply with the stric
 ### Known Free-Asset Gaps & Honest Replacements
 - **Distinct Second Rigged Hero (`Paragon: Murdock`, https://www.fab.com/listings/89ae5876-3350-432e-882b-7d617e8c7e6f):** Fab bulk download workflow was cancelled mid-queue by Fab's concurrent transfer handler (`LogFab: Fab workflow cancelled`). Replaced using `Wraith` (`ParagonWraith/Meshes/Wraith`) for Runners vs. heavily armored EVA-helmeted `Wraith_LunarOps` (`Skins/LunarOps/Meshes/Wraith_LunarOps`) for Wardens so both teams retain distinct tactical silhouettes on the same verified `$0` rig.
 - **Quixel Megascans Leak Decals (`Leakage` https://www.fab.com/listings/6b189208-daff-426c-8f04-69327aaa657b & `Industrial Decal Leak 18` https://www.fab.com/listings/9dab0186-2ae3-4dad-9337-1c7b221f58b7):** Failed Megascans glTF transfer in `LogFab` (`Failed to download Megascans Asset`). Replaced with `$0` `ModularSubwayTunnels` wear/grime decals (`MI_Dirt_1..7`), `M_Glassline_WetAsphalt` multi-scale puddle shader, and custom `M_Glassline_WetPuddleDecal`.
+
+### Sunbreak District surfaces
+
+The original buildings, cistern and solar covers are assembled at runtime by `GlasslineSunbreakArena.cpp`. The following materials ship in `Content/Glassline/DesertSurfaces/` with all mip levels. The sourced scans supply surface detail. Collision and scale come from the arena geometry.
+
+| Surface | Author and source | Price and license | Adaptation |
+| --- | --- | --- | --- |
+| Sandstone Blocks 04 | [Rob Tuytel, Poly Haven](https://polyhaven.com/a/sandstone_blocks_04) | $0, CC0 1.0 | Converted the albedo, DirectX normal and packed AO/roughness/metallic textures to mipmapped BC1/BC5 DDS for the walls, trim and cover. |
+| Clay Plaster | [Amal Kumar, Poly Haven](https://polyhaven.com/a/clay_plaster) | $0, CC0 1.0 | Converted the same channels for the building façades, tinted panels and cistern. |
+| Dry Ground Rocks | [Rob Tuytel, Poly Haven](https://polyhaven.com/a/dry_ground_rocks) | $0, CC0 1.0 | Converted the same channels for the dirt and crushed stone ground. |
+
+The albedo maps are 1024 pixels square. The normal and packed maps are 512 pixels square. DDS decoding, channel formats and mip sizes were checked offline. In-engine lighting, shader sampling and collision still need a macOS playtest.

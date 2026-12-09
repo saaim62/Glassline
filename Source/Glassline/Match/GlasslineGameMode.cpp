@@ -242,7 +242,21 @@ void AGlasslineGameMode::StartPlay()
 
 	InitializeBenchmarkCLI();
 
-	AGlasslineTerminalBuilder::EnsureExchangeGrayboxBuilt(World);
+	const int32 ArenaOption = FCString::Atoi(*UGameplayStatics::ParseOption(OptionsString, TEXT("GlasslineArena")));
+	if (ArenaOption >= 0 && ArenaOption <= static_cast<int32>(EGlasslineArena::SunbreakDistrict))
+	{
+		ActiveArena = static_cast<EGlasslineArena>(ArenaOption);
+	}
+	if (!AGlasslineTerminalBuilder::BuildAlternateArena(World, ActiveArena))
+	{
+		ActiveArena = EGlasslineArena::Terminal;
+		AGlasslineTerminalBuilder::EnsureExchangeGrayboxBuilt(World);
+	}
+	if (AGlasslineGameState* GS = GetGameState<AGlasslineGameState>())
+	{
+		GS->SetArena(ActiveArena);
+	}
+	AGlasslineTerminalBuilder::ApplyCombatLighting(World, ActiveArena);
 	for (TActorIterator<AGlasslineRelaySite> It(World); It; ++It)
 	{
 		if (*It)
@@ -251,7 +265,8 @@ void AGlasslineGameMode::StartPlay()
 		}
 	}
 
-	const bool bSkipMenu = FParse::Param(FCommandLine::Get(), TEXT("GlasslineSkipMenu"))
+	const bool bSkipMenu = UGameplayStatics::HasOption(OptionsString, TEXT("GlasslineDeploy"))
+		|| FParse::Param(FCommandLine::Get(), TEXT("GlasslineSkipMenu"))
 		|| bBenchmarkActive
 		|| bBotOnlyMatch
 		|| bSliceTestConfigured
@@ -273,7 +288,14 @@ void AGlasslineGameMode::DeployMatchFromMenu(EGlasslineTeam PreferredHumanTeam, 
 	Settings.PreferredTeam = HumanInitialTeam;
 	Settings.PreferredDifficulty = DifficultyPreset;
 	Settings.PreferredPrimaryWeapon = InPrimaryWeapon;
-	UGlasslineUserSettingsLibrary::SetAndSave(Settings, true, true);
+	UGlasslineUserSettingsLibrary::SetAndSave(Settings, false, true);
+
+	if (Settings.PreferredArena != ActiveArena)
+	{
+		const FString Options = FString::Printf(TEXT("GlasslineArena=%d?GlasslineDeploy"), static_cast<int32>(Settings.PreferredArena));
+		UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Glassline/Maps/L_Glassline_Terminal")), true, Options);
+		return;
+	}
 
 	if (AGlasslinePlayerController* PC = Cast<AGlasslinePlayerController>(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr))
 	{
@@ -380,8 +402,8 @@ void AGlasslineGameMode::EnsureParticipantsSpawned()
 		? ((HumanInitialTeam == EGlasslineTeam::Wardens) ? TeamSize : 0)
 		: INDEX_NONE;
 
-	const TArray<FTransform> RunnerSpawns = AGlasslineTerminalBuilder::GetRunnerSpawnTransforms();
-	const TArray<FTransform> WardenSpawns = AGlasslineTerminalBuilder::GetWardenSpawnTransforms();
+	const TArray<FTransform> RunnerSpawns = AGlasslineTerminalBuilder::GetArenaSpawns(ActiveArena, EGlasslineTeam::Runners);
+	const TArray<FTransform> WardenSpawns = AGlasslineTerminalBuilder::GetArenaSpawns(ActiveArena, EGlasslineTeam::Wardens);
 
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -459,6 +481,7 @@ void AGlasslineGameMode::ResetAndSetupRound()
 	{
 		GS->ClearNoiseEvents();
 		GS->SetActiveDroppedRelay(nullptr);
+		GS->SetMatchStateData(RoundEvaluator.GetSnapshot(), RulesConfig);
 	}
 
 	for (TActorIterator<AGlasslineRelaySite> It(World); It; ++It)
@@ -469,8 +492,8 @@ void AGlasslineGameMode::ResetAndSetupRound()
 		}
 	}
 
-	const TArray<FTransform> RunnerSpawns = AGlasslineTerminalBuilder::GetRunnerSpawnTransforms();
-	const TArray<FTransform> WardenSpawns = AGlasslineTerminalBuilder::GetWardenSpawnTransforms();
+	const TArray<FTransform> RunnerSpawns = AGlasslineTerminalBuilder::GetArenaSpawns(ActiveArena, EGlasslineTeam::Runners);
+	const TArray<FTransform> WardenSpawns = AGlasslineTerminalBuilder::GetArenaSpawns(ActiveArena, EGlasslineTeam::Wardens);
 
 	int32 RunnerCarrierSlot = INDEX_NONE;
 	for (int32 i = 0; i < Participants.Num(); ++i)
@@ -509,7 +532,9 @@ void AGlasslineGameMode::ResetAndSetupRound()
 
 		if (Slot.bIsHuman)
 		{
-			Slot.Character->SetSelectedPrimaryWeapon(UGlasslineUserSettingsLibrary::Get().PreferredPrimaryWeapon);
+			const FGlasslinePersistedSettings& Settings = UGlasslineUserSettingsLibrary::Get();
+			Slot.Character->SetSelectedPrimaryWeapon(Settings.PreferredPrimaryWeapon);
+			Slot.Character->SetSelectedSidearm(Settings.PreferredSidearm);
 		}
 		else if (RoundEvaluator.GetSnapshot().bSidesSwapped)
 		{
@@ -524,12 +549,6 @@ void AGlasslineGameMode::ResetAndSetupRound()
 		if (AGlasslinePlayerController* PC = Cast<AGlasslinePlayerController>(Slot.Controller))
 		{
 			PC->AssignRoundCharacter(Slot.Character);
-			if (bWaitingInMainMenu)
-			{
-				PC->bShowMouseCursor = true;
-				FInputModeGameAndUI Mode;
-				PC->SetInputMode(Mode);
-			}
 		}
 		else if (AGlasslineBotController* Bot = Cast<AGlasslineBotController>(Slot.Controller))
 		{
@@ -541,11 +560,7 @@ void AGlasslineGameMode::ResetAndSetupRound()
 		}
 	}
 
-	if (AGlasslineGameState* GS = GetGameState<AGlasslineGameState>())
-	{
-		GS->SetMatchStateData(RoundEvaluator.GetSnapshot(), RulesConfig);
-		PushScoreboardToGameState();
-	}
+	PushScoreboardToGameState();
 }
 
 void AGlasslineGameMode::PushScoreboardToGameState()

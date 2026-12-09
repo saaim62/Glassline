@@ -13,7 +13,8 @@ enum class EGlasslineGraphicsPreset : uint8
 	Performance = 0 UMETA(DisplayName = "Performance (120 FPS Target)"),
 	Visual = 1 UMETA(DisplayName = "Visual (Software Lumen)"),
 	VisualHardwareLumen = 2 UMETA(DisplayName = "Visual (Hardware Lumen Test)"),
-	CompetitiveLow = 3 UMETA(DisplayName = "Competitive Low (Max FPS)")
+	CompetitiveLow = 3 UMETA(DisplayName = "Competitive Low (Max FPS)"),
+	VisualUltra = 4 UMETA(DisplayName = "Ultra (Native Resolution Lumen)")
 };
 
 /**
