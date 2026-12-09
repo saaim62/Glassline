@@ -3,9 +3,11 @@
 #if WITH_EDITOR
 
 #include "ActorFactories/ActorFactory.h"
+#include "AssetExportTask.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "AutomatedAssetImportData.h"
+#include "Animation/Skeleton.h"
 #include "Builders/CubeBuilder.h"
 #include "Components/DecalComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -24,6 +26,7 @@
 #include "Engine/RectLight.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/SkyLight.h"
 #include "Engine/SpotLight.h"
 #include "Engine/StaticMesh.h"
@@ -32,7 +35,13 @@
 #include "Engine/TextureCube.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Exporters/Exporter.h"
+#include "Exporters/FbxExportOption.h"
+#include "Factories/FbxFactory.h"
+#include "Factories/FbxImportUI.h"
+#include "Factories/FbxSkeletalMeshImportData.h"
 #include "GameFramework/PlayerStart.h"
+#include "HAL/FileManager.h"
 #include "IAssetTools.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
@@ -707,6 +716,7 @@ bool UGlasslineBenchmarkArtBuilder::BuildPBRMaterialsAndInstances()
 		EdData->AmbientOcclusion.Connect(1, ArmSample);
 
 		PBRMaster->bUsedWithNanite = true;
+		PBRMaster->bUsedWithSkeletalMesh = true;
 		PBRMaster->PostEditChange();
 		UMaterialEditingLibrary::RecompileMaterial(PBRMaster);
 		GlasslineArtInternal::SavePackageObject(PBRMaster);
@@ -739,6 +749,7 @@ bool UGlasslineBenchmarkArtBuilder::BuildPBRMaterialsAndInstances()
 	CreatePBRInstance(TEXT("MI_Corrugated_Shutter"), TEXT("corrugated_iron_02"), FLinearColor(0.82f, 0.85f, 0.88f), 1.5f, 0.75f, 1.0f);
 	CreatePBRInstance(TEXT("MI_Brushed_Metal"), TEXT("blue_metal_plate"), FLinearColor(0.75f, 0.78f, 0.84f), 1.3f, 0.65f, 1.0f);
 	CreatePBRInstance(TEXT("MI_Dark_Steel"), TEXT("blue_metal_plate"), FLinearColor(0.22f, 0.24f, 0.28f), 1.5f, 0.58f, 1.0f);
+	CreatePBRInstance(TEXT("MI_Tactical_Sleeve"), TEXT("blue_metal_plate"), FLinearColor(0.08f, 0.10f, 0.13f), 4.0f, 0.90f, 0.12f);
 
 	// 3. M_Glassline_ArchitecturalGlass
 	{
@@ -768,6 +779,8 @@ bool UGlasslineBenchmarkArtBuilder::BuildPBRMaterialsAndInstances()
 		EdData->Specular.Connect(0, Spec);
 		EdData->Opacity.Connect(0, Opacity);
 
+		GlassMat->bUsedWithSkeletalMesh = true;
+		GlassMat->PostEditChange();
 		UMaterialEditingLibrary::RecompileMaterial(GlassMat);
 		GlasslineArtInternal::SavePackageObject(GlassMat);
 	}
@@ -799,6 +812,7 @@ bool UGlasslineBenchmarkArtBuilder::BuildPBRMaterialsAndInstances()
 		EdData->EmissiveColor.Connect(0, EMul);
 
 		EmissiveMaster->bUsedWithNanite = true;
+		EmissiveMaster->bUsedWithSkeletalMesh = true;
 		EmissiveMaster->PostEditChange();
 		UMaterialEditingLibrary::RecompileMaterial(EmissiveMaster);
 		GlasslineArtInternal::SavePackageObject(EmissiveMaster);
@@ -1345,6 +1359,154 @@ bool UGlasslineBenchmarkArtBuilder::BuildExchangeVisualBenchmarkWorld(UWorld* Wo
 		}
 	}
 
+	return true;
+}
+
+bool UGlasslineBenchmarkArtBuilder::ExportWeaponReferenceFBXs()
+{
+	const FString OutDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()) / TEXT("ArtSource/Exports/WeaponRef");
+	IFileManager::Get().MakeDirectory(*OutDir, true);
+
+	auto ExportSkeletalMeshFBX = [&](const TCHAR* AssetPath, const TCHAR* OutFileName) -> bool
+	{
+		USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, AssetPath);
+		if (!Mesh)
+		{
+			UE_LOG(LogGlasslineArtBuilder, Error, TEXT("Missing SkeletalMesh for export: %s"), AssetPath);
+			return false;
+		}
+
+		UFbxExportOption* Options = NewObject<UFbxExportOption>();
+		Options->bASCII = false;
+		Options->bForceFrontXAxis = false;
+		Options->LevelOfDetail = false;
+		Options->Collision = false;
+		Options->bExportMorphTargets = false;
+		Options->VertexColor = false;
+		Options->BakeMaterialInputs = EFbxMaterialBakeMode::Disabled;
+
+		UAssetExportTask* Task = NewObject<UAssetExportTask>();
+		Task->Object = Mesh;
+		Task->Filename = OutDir / OutFileName;
+		Task->bSelected = false;
+		Task->bReplaceIdentical = true;
+		Task->bPrompt = false;
+		Task->bAutomated = true;
+		Task->bUseFileArchive = false;
+		Task->bWriteEmptyFiles = false;
+		Task->Options = Options;
+
+		const bool bOk = UExporter::RunAssetExportTask(Task);
+		UE_LOG(LogGlasslineArtBuilder, Display, TEXT("Exported %s -> %s (ok=%s)"), AssetPath, *Task->Filename, bOk ? TEXT("true") : TEXT("false"));
+		return bOk;
+	};
+
+	const bool bWraithOk = ExportSkeletalMeshFBX(
+		TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Meshes/Wraith.Wraith"),
+		TEXT("Wraith_Source.fbx"));
+	const bool bRefOk = ExportSkeletalMeshFBX(
+		TEXT("/Game/FirstPersonRifleAnimations/Meshes/Weapon/SKM_Weapon_Full.SKM_Weapon_Full"),
+		TEXT("SKM_Weapon_Full_Ref.fbx"));
+
+	return bWraithOk && bRefOk;
+}
+
+bool UGlasslineBenchmarkArtBuilder::ImportCyberRifleSkeletalMesh()
+{
+	const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	const FString FbxFile = ProjectDir / TEXT("ArtSource/Exports/Bespoke/SKM_VX79_CyberRifle.fbx");
+	if (!FPaths::FileExists(FbxFile))
+	{
+		UE_LOG(LogGlasslineArtBuilder, Error, TEXT("Missing bespoke rifle FBX: %s"), *FbxFile);
+		return false;
+	}
+
+	USkeleton* WeaponSkel = LoadObject<USkeleton>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Meshes/Weapon/SK_Weapon_Full.SK_Weapon_Full"));
+	if (!WeaponSkel)
+	{
+		UE_LOG(LogGlasslineArtBuilder, Error, TEXT("Missing weapon skeleton SK_Weapon_Full"));
+		return false;
+	}
+
+	UFbxFactory* FbxFactory = NewObject<UFbxFactory>();
+	FbxFactory->AddToRoot();
+	FbxFactory->SetDetectImportTypeOnImport(false);
+	if (FbxFactory->ImportUI)
+	{
+		FbxFactory->ImportUI->bAutomatedImportShouldDetectType = false;
+		FbxFactory->ImportUI->bImportAsSkeletal = true;
+		FbxFactory->ImportUI->bImportMesh = true;
+		FbxFactory->ImportUI->bImportAnimations = false;
+		FbxFactory->ImportUI->bImportMaterials = false;
+		FbxFactory->ImportUI->bImportTextures = false;
+		FbxFactory->ImportUI->bCreatePhysicsAsset = false;
+		FbxFactory->ImportUI->bOverrideFullName = true;
+		FbxFactory->ImportUI->MeshTypeToImport = FBXIT_SkeletalMesh;
+		FbxFactory->ImportUI->Skeleton = WeaponSkel;
+	}
+
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+	UAutomatedAssetImportData* ImportData = NewObject<UAutomatedAssetImportData>();
+	ImportData->bReplaceExisting = true;
+	ImportData->DestinationPath = TEXT("/Game/Glassline/Weapons");
+	ImportData->Filenames.Add(FbxFile);
+	ImportData->Factory = FbxFactory;
+
+	const TArray<UObject*> Imported = AssetTools.ImportAssetsAutomated(ImportData);
+	FbxFactory->RemoveFromRoot();
+
+	USkeletalMesh* ImportedRifle = nullptr;
+	for (UObject* Obj : Imported)
+	{
+		if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Obj))
+		{
+			ImportedRifle = SkelMesh;
+			break;
+		}
+	}
+
+	if (!ImportedRifle)
+	{
+		ImportedRifle = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Glassline/Weapons/SKM_VX79_CyberRifle.SKM_VX79_CyberRifle"));
+	}
+	if (!ImportedRifle)
+	{
+		UE_LOG(LogGlasslineArtBuilder, Error, TEXT("Failed to import SKM_VX79_CyberRifle from %s"), *FbxFile);
+		return false;
+	}
+
+	UMaterialInterface* MatWraithGun = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Materials/M_Wraith_Gun.M_Wraith_Gun"));
+	UMaterialInterface* MatDarkSteel = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Glassline/Environment/Materials/MI_Dark_Steel.MI_Dark_Steel"));
+	UMaterialInterface* MatEmitCyan = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Glassline/Environment/Materials/MI_Emissive_Cyan.MI_Emissive_Cyan"));
+	UMaterialInterface* MatGlass = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Glassline/Environment/Materials/M_Glassline_ArchitecturalGlass.M_Glassline_ArchitecturalGlass"));
+
+	TArray<FSkeletalMaterial>& Mats = ImportedRifle->GetMaterials();
+	for (FSkeletalMaterial& MatSlot : Mats)
+	{
+		const FString SlotStr = MatSlot.MaterialSlotName.ToString();
+		if (SlotStr.Contains(TEXT("Wraith")))
+		{
+			if (MatWraithGun) { MatSlot.MaterialInterface = MatWraithGun; }
+		}
+		else if (SlotStr.Contains(TEXT("Emissive")) || SlotStr.Contains(TEXT("Cyan")))
+		{
+			if (MatEmitCyan) { MatSlot.MaterialInterface = MatEmitCyan; }
+		}
+		else if (SlotStr.Contains(TEXT("Glass")))
+		{
+			if (MatGlass) { MatSlot.MaterialInterface = MatGlass; }
+		}
+		else
+		{
+			if (MatDarkSteel) { MatSlot.MaterialInterface = MatDarkSteel; }
+		}
+		UE_LOG(LogGlasslineArtBuilder, Display, TEXT("CyberRifle slot '%s' -> %s"),
+			*SlotStr, MatSlot.MaterialInterface ? *MatSlot.MaterialInterface->GetPathName() : TEXT("null"));
+	}
+
+	ImportedRifle->SetSkeleton(WeaponSkel);
+	ImportedRifle->PostEditChange();
+	GlasslineArtInternal::SavePackageObject(ImportedRifle);
 	return true;
 }
 

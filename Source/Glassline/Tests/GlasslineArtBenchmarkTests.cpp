@@ -72,6 +72,44 @@ bool FGlasslineImportAndBuildBenchmarkTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Saved production L_Glassline_Terminal.umap"), bSaved);
 	return bSaved;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FGlasslineExportWeaponRefTest,
+	"Glassline.Art.ExportWeaponRefFBXs",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FGlasslineExportWeaponRefTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	TestTrue(TEXT("Rebuild skeletal-compatible PBR materials"), UGlasslineBenchmarkArtBuilder::BuildPBRMaterialsAndInstances());
+	TestTrue(TEXT("Export Wraith and Weapon ref FBXs"), UGlasslineBenchmarkArtBuilder::ExportWeaponReferenceFBXs());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FGlasslineImportCyberRifleTest,
+	"Glassline.Art.ImportCyberRifle",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FGlasslineImportCyberRifleTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	TestTrue(TEXT("Import SKM_VX79_CyberRifle bound to SK_Weapon_Full"), UGlasslineBenchmarkArtBuilder::ImportCyberRifleSkeletalMesh());
+	USkeletalMesh* Loaded = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Glassline/Weapons/SKM_VX79_CyberRifle.SKM_VX79_CyberRifle"));
+	USkeletalMesh* RefRifle = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Meshes/Weapon/SKM_Weapon_Full.SKM_Weapon_Full"));
+	TestNotNull(TEXT("SKM_VX79_CyberRifle loads from Content/Glassline/Weapons"), Loaded);
+	if (Loaded)
+	{
+		TestTrue(TEXT("CyberRifle has material slots bound"), Loaded->GetMaterials().Num() > 0);
+		const FBoxSphereBounds NewBounds = Loaded->GetImportedBounds();
+		const FBoxSphereBounds RefBounds = RefRifle ? RefRifle->GetImportedBounds() : FBoxSphereBounds();
+		UE_LOG(LogTemp, Display, TEXT("CyberRifle ImportedBounds Origin=%s BoxExtent=%s | RefRifle BoxExtent=%s"),
+			*NewBounds.Origin.ToString(), *NewBounds.BoxExtent.ToString(), *RefBounds.BoxExtent.ToString());
+		TestTrue(TEXT("CyberRifle has full tactical rifle scale (~43cm half-extent)"),
+			NewBounds.BoxExtent.GetMax() > 25.0f && NewBounds.BoxExtent.GetMax() < 70.0f);
+	}
+	return Loaded != nullptr;
+}
 #endif // WITH_EDITOR
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(

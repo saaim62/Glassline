@@ -26,6 +26,12 @@ public:
 	/** Builds the photorealistic Exchange benchmark (Street Market -> Threshold -> Exchange -> Relay Platform) and bakes NavMesh. */
 	static bool BuildExchangeVisualBenchmarkWorld(UWorld* World);
 
+	/** Exports Wraith 3P mesh and SKM_Weapon_Full ref FBX so Blender can extract and rig the cyberpunk rifle cleanly. */
+	static bool ExportWeaponReferenceFBXs();
+
+	/** Imports the bespoke cyberpunk rifle skeletal mesh bound to SK_Weapon_Full and assigns its 4K/emissive/glass materials. */
+	static bool ImportCyberRifleSkeletalMesh();
+
 	/** Logs exact component attachment / socket hierarchy of BP_DemoCharacter for verification. */
 	static void LogDemoCharacterHierarchy();
 #endif

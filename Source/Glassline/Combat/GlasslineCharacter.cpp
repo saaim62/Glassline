@@ -114,7 +114,7 @@ AGlasslineCharacter::AGlasslineCharacter()
 	MuzzleFlashLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MuzzleFlashLight"));
 	MuzzleFlashLight->SetupAttachment(FirstPersonCamera);
 	MuzzleFlashLight->SetRelativeLocation(FVector(78.0f, 12.0f, -8.0f));
-	MuzzleFlashLight->SetLightColor(FLinearColor(1.0f, 0.78f, 0.45f));
+	MuzzleFlashLight->SetLightColor(FLinearColor(0.45f, 0.90f, 1.0f));
 	MuzzleFlashLight->SetIntensity(0.0f);
 	MuzzleFlashLight->SetAttenuationRadius(420.0f);
 	MuzzleFlashLight->SetCastShadows(false);
@@ -146,7 +146,11 @@ void AGlasslineCharacter::EnsureVisualAndAudioAssetsLoaded()
 
 	FPHandsMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Hands/Male/SKM_FirstPersonHand_Male.SKM_FirstPersonHand_Male"));
 	FPGlovesMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Hands/Male/SKM_GlovesFull_Male.SKM_GlovesFull_Male"));
-	FPRifleMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Meshes/Weapon/SKM_Weapon_Full.SKM_Weapon_Full"));
+	FPRifleMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Glassline/Weapons/SKM_VX79_CyberRifle.SKM_VX79_CyberRifle"));
+	if (!FPRifleMeshAsset)
+	{
+		FPRifleMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Meshes/Weapon/SKM_Weapon_Full.SKM_Weapon_Full"));
+	}
 
 	Anim3P_IdleCombat = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Locomotion_Combat/Idle_Combat.Idle_Combat"));
 	Anim3P_IdleAim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Idle_Ability_RMB.Idle_Ability_RMB"));
@@ -189,6 +193,10 @@ void AGlasslineCharacter::EnsureVisualAndAudioAssetsLoaded()
 	if (FirstPersonHandsMesh && FPHandsMeshAsset)
 	{
 		FirstPersonHandsMesh->SetSkeletalMesh(FPHandsMeshAsset);
+		if (UMaterialInterface* SleeveMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Glassline/Environment/Materials/MI_Tactical_Sleeve.MI_Tactical_Sleeve")))
+		{
+			FirstPersonHandsMesh->SetMaterial(0, SleeveMat);
+		}
 		FirstPersonHandsMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 		if (Anim1P_Idle)
 		{
