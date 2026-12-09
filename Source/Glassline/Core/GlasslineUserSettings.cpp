@@ -1,5 +1,6 @@
 #include "Core/GlasslineUserSettings.h"
 
+#include "Combat/GlasslineWeaponComponent.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -29,10 +30,19 @@ namespace GlasslineSettingsInternal
 		{
 			In.PreferredTeam = EGlasslineTeam::Runners;
 		}
-		if (In.PreferredPrimaryWeapon != EGlasslineWeaponId::VX79_Kestrel
-			&& In.PreferredPrimaryWeapon != EGlasslineWeaponId::KP9_Viper)
+		const FGlasslineWeaponDefinition* Primary = FGlasslineWeaponDefinition::Find(In.PreferredPrimaryWeapon);
+		if (!Primary || Primary->Slot != EGlasslineWeaponSlot::Primary)
 		{
 			In.PreferredPrimaryWeapon = EGlasslineWeaponId::VX79_Kestrel;
+		}
+		const FGlasslineWeaponDefinition* Sidearm = FGlasslineWeaponDefinition::Find(In.PreferredSidearm);
+		if (!Sidearm || Sidearm->Slot != EGlasslineWeaponSlot::Sidearm)
+		{
+			In.PreferredSidearm = EGlasslineWeaponId::S4_Talon;
+		}
+		if (In.PreferredArena > EGlasslineArena::CoolingWorks)
+		{
+			In.PreferredArena = EGlasslineArena::Terminal;
 		}
 		if (In.ReloadKeyName.IsNone())
 		{
@@ -90,16 +100,21 @@ namespace GlasslineSettingsInternal
 
 	FString WeaponToString(EGlasslineWeaponId WeaponId)
 	{
-		return (WeaponId == EGlasslineWeaponId::KP9_Viper)
-			? TEXT("KP9_Viper")
-			: TEXT("VX79_Kestrel");
+		const FGlasslineWeaponDefinition* Definition = FGlasslineWeaponDefinition::Find(WeaponId);
+		return Definition ? Definition->WeaponId.ToString() : FString();
 	}
 
 	EGlasslineWeaponId StringToWeapon(const FString& Str)
 	{
-		return Str.Equals(TEXT("KP9_Viper"), ESearchCase::IgnoreCase)
-			? EGlasslineWeaponId::KP9_Viper
-			: EGlasslineWeaponId::VX79_Kestrel;
+		const FName Name(*Str);
+		for (const FGlasslineWeaponDefinition& Definition : FGlasslineWeaponDefinition::GetArmory())
+		{
+			if (Definition.WeaponId == Name)
+			{
+				return Definition.WeaponEnumId;
+			}
+		}
+		return EGlasslineWeaponId::None;
 	}
 
 	FString PresetToString(EGlasslineGraphicsPreset Preset)
@@ -195,6 +210,14 @@ bool UGlasslineUserSettingsLibrary::LoadFromDisk(const FString& OptionalOverride
 	{
 		Loaded.PreferredPrimaryWeapon = GlasslineSettingsInternal::StringToWeapon(StrVal);
 	}
+	if (RootObj->TryGetStringField(TEXT("preferredSidearm"), StrVal))
+	{
+		Loaded.PreferredSidearm = GlasslineSettingsInternal::StringToWeapon(StrVal);
+	}
+	if (RootObj->TryGetNumberField(TEXT("preferredArena"), NumVal) && NumVal >= 0.0 && NumVal <= 2.0)
+	{
+		Loaded.PreferredArena = static_cast<EGlasslineArena>(static_cast<uint8>(NumVal));
+	}
 	if (RootObj->TryGetStringField(TEXT("reloadKey"), StrVal))
 	{
 		Loaded.ReloadKeyName = FName(*StrVal);
@@ -228,6 +251,8 @@ bool UGlasslineUserSettingsLibrary::SaveToDisk(const FString& OptionalOverridePa
 	RootObj->SetStringField(TEXT("preferredTeam"), GlasslineSettingsInternal::TeamToString(CachedSettings.PreferredTeam));
 	RootObj->SetStringField(TEXT("preferredDifficulty"), GlasslineSettingsInternal::DifficultyToString(CachedSettings.PreferredDifficulty));
 	RootObj->SetStringField(TEXT("preferredPrimaryWeapon"), GlasslineSettingsInternal::WeaponToString(CachedSettings.PreferredPrimaryWeapon));
+	RootObj->SetStringField(TEXT("preferredSidearm"), GlasslineSettingsInternal::WeaponToString(CachedSettings.PreferredSidearm));
+	RootObj->SetNumberField(TEXT("preferredArena"), static_cast<uint8>(CachedSettings.PreferredArena));
 	RootObj->SetStringField(TEXT("reloadKey"), CachedSettings.ReloadKeyName.ToString());
 	RootObj->SetStringField(TEXT("interactKey"), CachedSettings.InteractKeyName.ToString());
 	RootObj->SetStringField(TEXT("quickSwapKey"), CachedSettings.QuickSwapKeyName.ToString());

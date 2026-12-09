@@ -39,6 +39,12 @@ struct GLASSLINE_API FGlasslinePersistedSettings
 	EGlasslineWeaponId PreferredPrimaryWeapon = EGlasslineWeaponId::VX79_Kestrel;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Settings")
+	EGlasslineWeaponId PreferredSidearm = EGlasslineWeaponId::S4_Talon;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Settings")
+	EGlasslineArena PreferredArena = EGlasslineArena::Terminal;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Settings")
 	FName ReloadKeyName = FName(TEXT("R"));
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Glassline|Settings")

@@ -114,6 +114,10 @@ bool FGlasslineThreeWeaponsAndSettingsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("KP-9 reload cancelled"), Char->GetPrimaryWeaponComponent()->GetAmmoState().bReloading);
 		TestEqual(TEXT("KP-9 mag conserved == 31"), Char->GetPrimaryWeaponComponent()->GetAmmoState().MagazineAmmo, 31);
 		TestEqual(TEXT("KP-9 reserve conserved == 108"), Char->GetPrimaryWeaponComponent()->GetAmmoState().ReserveAmmo, 108);
+		Char->SetSelectedPrimaryWeapon(EGlasslineWeaponId::VX79_Kestrel);
+		TestEqual(TEXT("Re-equipping VX-79 retains the fired round"), Char->GetPrimaryWeaponComponent()->GetAmmoState().MagazineAmmo, 29);
+		Char->SetSelectedPrimaryWeapon(EGlasslineWeaponId::KP9_Viper);
+		TestEqual(TEXT("Re-equipping KP-9 conserves its magazine"), Char->GetPrimaryWeaponComponent()->GetAmmoState().MagazineAmmo, 31);
 
 		// Sidearm: S-4 Talon (15/60)
 		TestEqual(TEXT("S-4 initial mag 15"), Char->GetWeaponComponent()->GetAmmoState().MagazineAmmo, 15);
@@ -135,7 +139,9 @@ bool FGlasslineThreeWeaponsAndSettingsTest::RunTest(const FString& Parameters)
 	Custom.FrameRateCap = 60.0f;
 	Custom.PreferredTeam = EGlasslineTeam::Wardens;
 	Custom.PreferredDifficulty = EGlasslineDifficultyPreset::Veteran;
-	Custom.PreferredPrimaryWeapon = EGlasslineWeaponId::KP9_Viper;
+	Custom.PreferredPrimaryWeapon = EGlasslineWeaponId::M50_Titan;
+	Custom.PreferredSidearm = EGlasslineWeaponId::P8_Wren;
+	Custom.PreferredArena = EGlasslineArena::CoolingWorks;
 
 	UGlasslineUserSettingsLibrary::SetAndSave(Custom, false, true, TempSettingsPath);
 	UGlasslineUserSettingsLibrary::ResetToDefaults();
@@ -149,7 +155,9 @@ bool FGlasslineThreeWeaponsAndSettingsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Video preset persisted"), Reloaded.VideoPreset, EGlasslineGraphicsPreset::CompetitiveLow);
 	TestTrue(TEXT("FPS cap persisted"), FMath::IsNearlyEqual(Reloaded.FrameRateCap, 60.0f, 0.1f));
 	TestEqual(TEXT("Preferred team persisted"), Reloaded.PreferredTeam, EGlasslineTeam::Wardens);
-	TestEqual(TEXT("Preferred primary weapon persisted"), Reloaded.PreferredPrimaryWeapon, EGlasslineWeaponId::KP9_Viper);
+	TestEqual(TEXT("Preferred primary weapon persisted"), Reloaded.PreferredPrimaryWeapon, EGlasslineWeaponId::M50_Titan);
+	TestEqual(TEXT("Preferred sidearm persisted"), Reloaded.PreferredSidearm, EGlasslineWeaponId::P8_Wren);
+	TestEqual(TEXT("Preferred map persisted"), Reloaded.PreferredArena, EGlasslineArena::CoolingWorks);
 
 	IFileManager::Get().Delete(*TempSettingsPath);
 	UGlasslineUserSettingsLibrary::ResetToDefaults();
@@ -445,4 +453,90 @@ bool FGlasslineTwentyFixedSeedBotRoundsTest::RunTest(const FString& Parameters)
 
 	Wrapper.DestroyTestWorld(true);
 	return (TotalRoundsCompleted == 20 && StalledRounds == 0);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FGlasslineArmoryBalanceTest,
+	"Glassline.Release.ArmoryBalance",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FGlasslineArmoryBalanceTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const TArray<FGlasslineWeaponDefinition>& Armory = FGlasslineWeaponDefinition::GetArmory();
+	TestEqual(TEXT("All firearm profiles present"), Armory.Num(), 24);
+	TSet<EGlasslineWeaponId> Ids;
+	for (const FGlasslineWeaponDefinition& Weapon : Armory)
+	{
+		Ids.Add(Weapon.WeaponEnumId);
+		const float NearDamage = Weapon.GetTraceDamage(200.0f) * Weapon.PelletsPerShot;
+		switch (Weapon.WeaponClass)
+		{
+		case EGlasslineWeaponClass::Pistol:
+			TestEqual(TEXT("Pistol bullet removes 25 HP"), NearDamage, 25.0f);
+			break;
+		case EGlasslineWeaponClass::Rifle:
+			TestEqual(TEXT("Rifle bullet removes 50 HP"), NearDamage, 50.0f);
+			break;
+		case EGlasslineWeaponClass::Sniper:
+			TestEqual(TEXT("Sniper hit has 110 damage"), NearDamage, 110.0f);
+			break;
+		case EGlasslineWeaponClass::Shotgun:
+			if (!Weapon.bAutomatic)
+			{
+				TestEqual(TEXT("All close pump pellets total 80 HP"), NearDamage, 80.0f);
+				TestTrue(TEXT("Distant pump shots lose damage"), Weapon.GetTraceDamage(1800.0f) * Weapon.PelletsPerShot < NearDamage);
+			}
+			break;
+		default:
+			break;
+		}
+	}
+	TestEqual(TEXT("There are no duplicate ids"), Ids.Num(), Armory.Num());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FGlasslineAlternateArenasTest,
+	"Glassline.Release.AlternateArenas",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FGlasslineAlternateArenasTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	TestEqual(TEXT("Arena picker returns to Terminal after three choices"),
+		AGlasslineTerminalBuilder::GetNextArena(AGlasslineTerminalBuilder::GetNextArena(
+			AGlasslineTerminalBuilder::GetNextArena(EGlasslineArena::Terminal))), EGlasslineArena::Terminal);
+	for (const EGlasslineArena Arena : { EGlasslineArena::FreightYard, EGlasslineArena::CoolingWorks })
+	{
+		FTestWorldWrapper Wrapper;
+		if (!TestTrue(TEXT("Create alternate arena world"), Wrapper.CreateTestWorld(EWorldType::Game)))
+		{
+			return false;
+		}
+		UWorld* World = Wrapper.GetTestWorld();
+		TestTrue(TEXT("Build original alternate layout"), AGlasslineTerminalBuilder::BuildAlternateArena(World, Arena));
+		TSet<EGlasslineSiteId> Sites;
+		for (TActorIterator<AGlasslineRelaySite> It(World); It; ++It)
+		{
+			const EGlasslineSiteId Site = It->GetSiteId();
+			Sites.Add(Site);
+			TestTrue(TEXT("Objective queries match the live relay actors"),
+				It->GetActorLocation().Equals(AGlasslineTerminalBuilder::GetArenaSiteLocation(Arena, Site)));
+		}
+		TestEqual(TEXT("The map has both relay sites"), Sites.Num(), 2);
+		for (const EGlasslineTeam Team : { EGlasslineTeam::Runners, EGlasslineTeam::Wardens })
+		{
+			TestEqual(TEXT("The map has five spawn locations for each team"),
+				AGlasslineTerminalBuilder::GetArenaSpawns(Arena, Team).Num(), 5);
+			for (const EGlasslineSiteId Site : Sites)
+			{
+				const TArray<FVector> Left = AGlasslineTerminalBuilder::GetArenaApproach(Arena, Site, Team, 0);
+				const TArray<FVector> Right = AGlasslineTerminalBuilder::GetArenaApproach(Arena, Site, Team, 1);
+				TestTrue(TEXT("Both teams have two distinct approaches to each relay"), !Left.IsEmpty() && !Right.IsEmpty() && Left[0] != Right[0]);
+			}
+		}
+		Wrapper.DestroyTestWorld(true);
+	}
+	return true;
 }

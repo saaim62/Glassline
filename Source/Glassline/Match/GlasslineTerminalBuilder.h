@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Contracts/GlasslineTypes.h"
 #include "GameFramework/Actor.h"
 #include "GlasslineTerminalBuilder.generated.h"
 
@@ -15,6 +16,15 @@ class GLASSLINE_API AGlasslineTerminalBuilder : public AActor
 	GENERATED_BODY()
 
 public:
+
+	static const TCHAR* GetArenaName(EGlasslineArena Arena);
+	static EGlasslineArena GetNextArena(EGlasslineArena Arena);
+	static bool BuildAlternateArena(UWorld* World, EGlasslineArena Arena);
+	static void ApplyCombatLighting(UWorld* World, EGlasslineArena Arena);
+	static TArray<FTransform> GetArenaSpawns(EGlasslineArena Arena, EGlasslineTeam Team);
+	static FVector GetArenaSiteLocation(EGlasslineArena Arena, EGlasslineSiteId Site);
+	static TArray<FVector> GetArenaApproach(EGlasslineArena Arena, EGlasslineSiteId Site, EGlasslineTeam Team, int32 EntranceIndex);
+
 	static void EnsureExchangeGrayboxBuilt(UWorld* World);
 
 	static TArray<FTransform> GetRunnerSpawnTransforms();

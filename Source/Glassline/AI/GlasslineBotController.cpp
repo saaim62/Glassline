@@ -120,6 +120,14 @@ void AGlasslineBotController::ResetBotForRound(int32 RoundNumber, int32 InRoleSl
 		}
 	}
 
+	if (GS && GS->GetArena() != EGlasslineArena::Terminal)
+	{
+		TacticalRouteWaypoints = GS->GetTacticalApproachWaypoints(AssignedSite, Team, CarrierRngLane);
+		GuardPostLocation = TacticalRouteWaypoints.IsEmpty()
+			? GS->GetObjectiveSiteWorldLocation(AssignedSite)
+			: TacticalRouteWaypoints.Last();
+	}
+
 	if (SelfChar)
 	{
 		LastSampleLocation = SelfChar->GetActorLocation();
@@ -288,9 +296,7 @@ void AGlasslineBotController::UpdateMovementAndObjective(float DeltaSeconds, AGl
 	const EGlasslineSiteId ActiveSiteId = (Match.Phase == EGlasslineMatchPhase::RelayActive && Match.Objective.TargetSite != EGlasslineSiteId::None)
 		? Match.Objective.TargetSite
 		: AssignedSite;
-	const FVector SiteLoc = (ActiveSiteId == EGlasslineSiteId::Array)
-		? AGlasslineTerminalBuilder::GetArraySiteLocation()
-		: AGlasslineTerminalBuilder::GetExchangeSiteLocation();
+	const FVector SiteLoc = GS->GetObjectiveSiteWorldLocation(ActiveSiteId);
 	const EGlasslineTeam Team = SelfChar->GetCombatTeam();
 
 	if (Team == EGlasslineTeam::Runners)

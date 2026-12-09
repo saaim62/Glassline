@@ -48,6 +48,7 @@ public:
 	void RequestWeaponSwapSlot(EGlasslineWeaponSlot NewSlot);
 	void TogglePrimarySidearmSlot();
 	void SetSelectedPrimaryWeapon(EGlasslineWeaponId NewPrimaryId);
+	void SetSelectedSidearm(EGlasslineWeaponId NewSidearmId);
 	EGlasslineWeaponId GetSelectedPrimaryWeaponId() const { return SelectedPrimaryWeaponId; }
 	void BeginObjectiveInteract();
 	void EndObjectiveInteract();
@@ -124,9 +125,6 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Glassline|FirstPerson", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UPointLightComponent> MuzzleFlashLight = nullptr;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Glassline|FirstPerson", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UPointLightComponent> ImpactFlashLight = nullptr;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Glassline|Character", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UGlasslineWeaponComponent> WeaponComponent = nullptr;
@@ -282,7 +280,6 @@ private:
 	TWeakObjectPtr<UAnimSequence> Current1PLoopAnim;
 	float OneShot1PRemaining = 0.0f;
 	float MuzzleFlashRemaining = 0.0f;
-	float ImpactFlashRemaining = 0.0f;
 	float HitFlinchRemaining = 0.0f;
 	float FootstepTimer = 0.0f;
 	int32 ReloadAudioStage = 0; // 0=idle, 1=started, 2=mag_out played, 3=mag_in played, 4=bolt played

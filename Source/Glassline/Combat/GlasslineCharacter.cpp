@@ -121,13 +121,6 @@ AGlasslineCharacter::AGlasslineCharacter()
 	MuzzleFlashLight->SetAttenuationRadius(420.0f);
 	MuzzleFlashLight->SetCastShadows(false);
 
-	ImpactFlashLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("ImpactFlashLight"));
-	ImpactFlashLight->SetupAttachment(Capsule);
-	ImpactFlashLight->SetUsingAbsoluteLocation(true);
-	ImpactFlashLight->SetLightColor(FLinearColor(0.35f, 0.88f, 1.0f));
-	ImpactFlashLight->SetIntensity(0.0f);
-	ImpactFlashLight->SetAttenuationRadius(280.0f);
-	ImpactFlashLight->SetCastShadows(false);
 
 	WeaponComponent = CreateDefaultSubobject<UGlasslineWeaponComponent>(TEXT("WeaponComponent"));
 	SidearmWeaponComponent = CreateDefaultSubobject<UGlasslineWeaponComponent>(TEXT("SidearmWeaponComponent"));
@@ -285,7 +278,7 @@ void AGlasslineCharacter::RefreshActiveFirstPersonWeaponVisuals()
 		DesiredMesh = FPSidearmMeshAsset.Get();
 		FlashColor = FLinearColor(0.55f, 0.92f, 1.0f);
 	}
-	else if (SelectedPrimaryWeaponId == EGlasslineWeaponId::KP9_Viper)
+	else if (WeaponComponent && WeaponComponent->GetDefinition().WeaponClass == EGlasslineWeaponClass::SMG)
 	{
 		DesiredMesh = FPSMGMeshAsset.Get();
 		FlashColor = FLinearColor(1.0f, 0.65f, 0.25f);
@@ -303,10 +296,7 @@ void AGlasslineCharacter::RefreshActiveFirstPersonWeaponVisuals()
 	{
 		MuzzleFlashLight->SetLightColor(FlashColor);
 	}
-	if (ImpactFlashLight)
-	{
-		ImpactFlashLight->SetLightColor(FlashColor);
-	}
+
 	UpdateMovementSpeedLimits();
 }
 
@@ -323,15 +313,31 @@ void AGlasslineCharacter::UpdateMovementSpeedLimits()
 
 void AGlasslineCharacter::SetSelectedPrimaryWeapon(EGlasslineWeaponId NewPrimaryId)
 {
-	const EGlasslineWeaponId Validated = (NewPrimaryId == EGlasslineWeaponId::KP9_Viper)
-		? EGlasslineWeaponId::KP9_Viper
-		: EGlasslineWeaponId::VX79_Kestrel;
-	SelectedPrimaryWeaponId = Validated;
-	if (WeaponComponent)
+	const FGlasslineWeaponDefinition* Definition = FGlasslineWeaponDefinition::Find(NewPrimaryId);
+	if (!Definition || Definition->Slot != EGlasslineWeaponSlot::Primary)
 	{
-		WeaponComponent->ConfigureWeapon(FGlasslineWeaponDefinition::MakeForWeaponId(Validated));
+		Definition = FGlasslineWeaponDefinition::Find(EGlasslineWeaponId::VX79_Kestrel);
 	}
-	RefreshActiveFirstPersonWeaponVisuals();
+	if (WeaponComponent && Definition)
+	{
+		SelectedPrimaryWeaponId = Definition->WeaponEnumId;
+		WeaponComponent->SelectWeaponForRound(*Definition);
+		RefreshActiveFirstPersonWeaponVisuals();
+	}
+}
+
+void AGlasslineCharacter::SetSelectedSidearm(EGlasslineWeaponId NewSidearmId)
+{
+	const FGlasslineWeaponDefinition* Definition = FGlasslineWeaponDefinition::Find(NewSidearmId);
+	if (!Definition || Definition->Slot != EGlasslineWeaponSlot::Sidearm)
+	{
+		Definition = FGlasslineWeaponDefinition::Find(EGlasslineWeaponId::S4_Talon);
+	}
+	if (SidearmWeaponComponent && Definition)
+	{
+		SidearmWeaponComponent->SelectWeaponForRound(*Definition);
+		RefreshActiveFirstPersonWeaponVisuals();
+	}
 }
 
 void AGlasslineCharacter::TogglePrimarySidearmSlot()
@@ -353,14 +359,6 @@ void AGlasslineCharacter::Tick(float DeltaSeconds)
 		}
 	}
 
-	if (ImpactFlashRemaining > 0.0f)
-	{
-		ImpactFlashRemaining = FMath::Max(0.0f, ImpactFlashRemaining - DeltaSeconds);
-		if (ImpactFlashLight && ImpactFlashRemaining <= 0.0f)
-		{
-			ImpactFlashLight->SetIntensity(0.0f);
-		}
-	}
 
 	if (HitFlinchRemaining > 0.0f)
 	{
@@ -397,6 +395,10 @@ FGlasslineDamageResult AGlasslineCharacter::ApplyGlasslineDamage(const FGlasslin
 	Health = FMath::Max(0.0f, Health - Damage);
 	Result.AppliedDamage = Damage;
 	Result.RemainingHealth = Health;
+	if (Damage <= 0.0f)
+	{
+		return Result;
+	}
 	HitFlinchRemaining = 0.16f;
 
 	if (const APawn* InstPawn = Cast<APawn>(Spec.InstigatorActor))
@@ -442,10 +444,6 @@ FGlasslineDamageResult AGlasslineCharacter::ApplyGlasslineDamage(const FGlasslin
 		{
 			MuzzleFlashLight->SetIntensity(0.0f);
 		}
-		if (ImpactFlashLight)
-		{
-			ImpactFlashLight->SetIntensity(0.0f);
-		}
 
 		if (UWorld* World = GetWorld())
 		{
@@ -479,7 +477,6 @@ void AGlasslineCharacter::ResetCharacterForRound(
 	ActiveInteractSite.Reset();
 	OneShot1PRemaining = 0.0f;
 	HitFlinchRemaining = 0.0f;
-	ImpactFlashRemaining = 0.0f;
 	ReloadAudioStage = 0;
 	Current3PLoopAnim.Reset();
 	Current1PLoopAnim.Reset();
@@ -608,7 +605,7 @@ bool AGlasslineCharacter::FireWeaponOnce(FRandomStream* OptionalRng, FHitResult*
 		{
 			FireCue = Sound_FireSidearm ? Sound_FireSidearm.Get() : Sound_Fire.Get();
 		}
-		else if (SelectedPrimaryWeaponId == EGlasslineWeaponId::KP9_Viper)
+		else if (WeaponComponent && WeaponComponent->GetDefinition().WeaponClass == EGlasslineWeaponClass::SMG)
 		{
 			FireCue = Sound_FireSMG ? Sound_FireSMG.Get() : Sound_Fire.Get();
 		}
@@ -616,14 +613,8 @@ bool AGlasslineCharacter::FireWeaponOnce(FRandomStream* OptionalRng, FHitResult*
 
 		if (MuzzleFlashLight && IsPlayerControlled())
 		{
-			MuzzleFlashLight->SetIntensity(3600.0f);
+			MuzzleFlashLight->SetIntensity(220.0f);
 			MuzzleFlashRemaining = 0.045f;
-		}
-		if (ImpactFlashLight && LocalHit.bBlockingHit)
-		{
-			ImpactFlashLight->SetWorldLocation(LocalHit.ImpactPoint + LocalHit.ImpactNormal * 10.0f);
-			ImpactFlashLight->SetIntensity(4800.0f);
-			ImpactFlashRemaining = 0.045f;
 		}
 
 		UAnimSequence* FireSeq = bIsADS ? (Anim1P_ADSFire ? Anim1P_ADSFire.Get() : Anim1P_Fire.Get()) : Anim1P_Fire.Get();

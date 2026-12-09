@@ -1,6 +1,8 @@
 #include "UI/GlasslineHUD.h"
 
 #include "Combat/GlasslinePlayerController.h"
+#include "Combat/GlasslineWeaponComponent.h"
+#include "Match/GlasslineTerminalBuilder.h"
 #include "Contracts/GlasslineHUDContract.h"
 #include "Engine/Canvas.h"
 
@@ -59,31 +61,31 @@ namespace GlasslineHUDHelpers
 
 	FString WeaponLabel(EGlasslineWeaponId WeaponId)
 	{
-		return (WeaponId == EGlasslineWeaponId::KP9_Viper)
-			? TEXT("KP-9 VIPER (SMG)")
-			: TEXT("VX-79 KESTREL (RIFLE)");
+		const FGlasslineWeaponDefinition* Weapon = FGlasslineWeaponDefinition::Find(WeaponId);
+		return Weapon ? Weapon->DisplayName : FString(TEXT("Unassigned"));
 	}
 }
 
-void AGlasslineHUD::RegisterButtonRect(float X, float Y, float W, float H, EGlasslineUIAction Action)
+void AGlasslineHUD::RegisterButtonRect(float X, float Y, float W, float H,
+	EGlasslineUIAction Action, EGlasslineWeaponId WeaponId)
 {
-	FGlasslineUIButtonRect Rect;
+	FGlasslineUIButtonRect& Rect = ActiveButtons.AddDefaulted_GetRef();
 	Rect.Min = FVector2D(X, Y);
 	Rect.Max = FVector2D(X + W, Y + H);
 	Rect.Action = Action;
-	ActiveButtons.Add(Rect);
+	Rect.WeaponId = WeaponId;
 }
 
-EGlasslineUIAction AGlasslineHUD::HitTestButton(float ScreenX, float ScreenY) const
+FGlasslineUIButtonRect AGlasslineHUD::HitTestButton(float ScreenX, float ScreenY) const
 {
 	for (const FGlasslineUIButtonRect& Rect : ActiveButtons)
 	{
 		if (ScreenX >= Rect.Min.X && ScreenX <= Rect.Max.X && ScreenY >= Rect.Min.Y && ScreenY <= Rect.Max.Y)
 		{
-			return Rect.Action;
+			return Rect;
 		}
 	}
-	return EGlasslineUIAction::None;
+	return FGlasslineUIButtonRect();
 }
 
 void AGlasslineHUD::DrawPanelBox(float X, float Y, float W, float H, const FLinearColor& Fill, const FLinearColor& Border)
@@ -95,7 +97,7 @@ void AGlasslineHUD::DrawPanelBox(float X, float Y, float W, float H, const FLine
 	DrawLine(X, Y + H, X, Y, Border, 1.5f);
 }
 
-void AGlasslineHUD::DrawActionButton(float X, float Y, float W, float H, const FString& Label, const FLinearColor& Accent, EGlasslineUIAction Action, bool bHighlighted)
+void AGlasslineHUD::DrawActionButton(float X, float Y, float W, float H, const FString& Label, const FLinearColor& Accent, EGlasslineUIAction Action, bool bHighlighted, EGlasslineWeaponId WeaponId)
 {
 	const FLinearColor Fill = bHighlighted
 		? FLinearColor(Accent.R * 0.25f, Accent.G * 0.25f, Accent.B * 0.25f, 0.92f)
@@ -103,7 +105,7 @@ void AGlasslineHUD::DrawActionButton(float X, float Y, float W, float H, const F
 	DrawPanelBox(X, Y, W, H, Fill, Accent);
 	DrawRect(Accent, X, Y, 5.0f, H);
 	DrawText(Label, FLinearColor::White, X + 16.0f, Y + H * 0.28f, nullptr, 1.05f);
-	RegisterButtonRect(X, Y, W, H, Action);
+	RegisterButtonRect(X, Y, W, H, Action, WeaponId);
 }
 
 void AGlasslineHUD::DrawHUD()
@@ -133,15 +135,6 @@ void AGlasslineHUD::DrawHUD()
 		return;
 	}
 
-	// 1. Directional Damage Vignette & 3D->2D Site Waypoints
-	if (State.DamageFlashAlpha > 0.01f)
-	{
-		const float A = FMath::Clamp(State.DamageFlashAlpha * 0.42f, 0.0f, 0.45f);
-		DrawRect(FLinearColor(0.85f, 0.08f, 0.14f, A), 0.0f, 0.0f, W, 38.0f);
-		DrawRect(FLinearColor(0.85f, 0.08f, 0.14f, A), 0.0f, H - 38.0f, W, 38.0f);
-		DrawRect(FLinearColor(0.85f, 0.08f, 0.14f, A), 0.0f, 0.0f, 44.0f, H);
-		DrawRect(FLinearColor(0.85f, 0.08f, 0.14f, A), W - 44.0f, 0.0f, 44.0f, H);
-	}
 
 	DrawWorldWaypoints(State, W, H);
 
@@ -195,7 +188,7 @@ void AGlasslineHUD::DrawHUD()
 		const FString SiteName = (State.Match.Objective.TargetSite == EGlasslineSiteId::Array) ? TEXT("ARRAY") : TEXT("EXCHANGE");
 		const FString ObjLabel = (State.Match.Objective.InteractionProgress > 0.0f)
 			? FString::Printf(TEXT("CHANNELING RELAY %.0f%%"), State.Match.Objective.InteractionProgress * 100.0f)
-			: FString::Printf(TEXT("RELAY ACTIVE AT %s: %.1fs"), *SiteName, State.Match.Objective.RelayTimeRemaining);
+			: FString::Printf(TEXT("RELAY ACTIVE AT %s: %ds"), *SiteName, FMath::CeilToInt(State.Match.Objective.RelayTimeRemaining));
 		DrawText(ObjLabel, FLinearColor::White, BarX + 22.0f, 87.0f, nullptr, 0.92f);
 	}
 
@@ -208,21 +201,21 @@ void AGlasslineHUD::DrawHUD()
 	DrawCombatIndicators(State, W, H);
 	DrawKillfeedAndVitals(State, W, H);
 
-	if (State.bLoadoutPanelOpen && !State.bInPauseMenu && State.Match.Phase != EGlasslineMatchPhase::MatchComplete)
-	{
-		DrawLoadoutPanel(State, W, H);
-	}
-	if (State.bScoreboardOpen)
-	{
-		DrawScoreboardOverlay(State, W, H);
-	}
 	if (State.bInPauseMenu)
 	{
 		DrawPauseMenuOverlay(State, W, H);
 	}
-	if (State.Match.Phase == EGlasslineMatchPhase::MatchComplete)
+	else if (State.Match.Phase == EGlasslineMatchPhase::MatchComplete)
 	{
 		DrawResultsOverlay(State, W, H);
+	}
+	else if (State.bLoadoutPanelOpen)
+	{
+		DrawLoadoutPanel(State, W, H);
+	}
+	else if (State.bScoreboardOpen)
+	{
+		DrawScoreboardOverlay(State, W, H);
 	}
 }
 
@@ -252,6 +245,20 @@ void AGlasslineHUD::DrawWorldWaypoints(const FGlasslineHUDState& State, float W,
 
 void AGlasslineHUD::DrawCombatIndicators(const FGlasslineHUDState& State, float W, float H)
 {
+	if (State.DamageFlashAlpha > 0.0f)
+	{
+		const float Angle = FMath::DegreesToRadians(State.DamageDirectionAngleDeg);
+		const FVector2D Offset(FMath::Sin(Angle), -FMath::Cos(Angle));
+		const FVector2D Tangent(-Offset.Y, Offset.X);
+		const FVector2D Tip = FVector2D(W * 0.5f, H * 0.5f) + Offset * 64.0f;
+		const FVector2D Base = Tip - Offset * 8.0f;
+		const FVector2D Left = Base - Tangent * 10.0f;
+		const FVector2D Right = Base + Tangent * 10.0f;
+		const FLinearColor Color(0.95f, 0.24f, 0.18f, State.DamageFlashAlpha);
+		DrawLine(Left.X, Left.Y, Tip.X, Tip.Y, Color, 2.0f);
+		DrawLine(Tip.X, Tip.Y, Right.X, Right.Y, Color, 2.0f);
+	}
+
 	if (!State.bIsSpectating)
 	{
 		const float CX = W * 0.5f;
@@ -336,39 +343,58 @@ void AGlasslineHUD::DrawKillfeedAndVitals(const FGlasslineHUDState& State, float
 		const FString SecStr = FString::Printf(TEXT("[Q] %s  %d/%d"), *State.SecondaryWeaponDisplayName, State.SecondaryWeapon.MagazineAmmo, State.SecondaryWeapon.ReserveAmmo);
 		DrawText(SecStr, FLinearColor(0.65f, 0.75f, 0.82f), W - 298.0f, H - 50.0f, nullptr, 0.88f);
 	}
-	DrawText(TEXT("[1/2/Q] Swap  [B] Loadout  [Tab] Board  [Esc] Pause"), FLinearColor(0.55f, 0.64f, 0.72f), W - 300.0f, H - 34.0f, nullptr, 0.74f);
+	DrawText(TEXT("[1/2/Q] Swap  [B] Armory  [Tab] Board  [Esc] Pause"), FLinearColor(0.55f, 0.64f, 0.72f), W - 300.0f, H - 34.0f, nullptr, 0.74f);
 }
 
 void AGlasslineHUD::DrawLoadoutPanel(const FGlasslineHUDState& State, float W, float H)
 {
-	const float PW = 520.0f;
-	const float PH = 128.0f;
-	const float PX = (W - PW) * 0.5f;
-	const float PY = H - 245.0f;
-	DrawPanelBox(PX, PY, PW, PH, FLinearColor(0.03f, 0.05f, 0.09f, 0.90f), FLinearColor(0.18f, 0.85f, 1.0f, 0.85f));
-	DrawText(TEXT("LOADOUT SELECTOR  ([F1] / [F2] / CLICK)"), FLinearColor(0.75f, 0.92f, 1.0f), PX + 16.0f, PY + 10.0f, nullptr, 0.95f);
+	static const TCHAR* CategoryNames[] = {
+		TEXT("PISTOLS"), TEXT("SHOTGUNS"), TEXT("SUBMACHINE GUNS"),
+		TEXT("RIFLES"), TEXT("SNIPER RIFLES"), TEXT("MACHINE GUN")
+	};
+	const float PanelWidth = FMath::Min(W - 32.0f, 890.0f);
+	const float Step = FMath::Clamp((H - 128.0f) / 12.0f, 22.0f, 34.0f);
+	const float SectionHeight = 26.0f + Step * 6.0f;
+	const float PanelHeight = 56.0f + SectionHeight * 2.0f;
+	const float Left = (W - PanelWidth) * 0.5f;
+	const float Top = (H - PanelHeight) * 0.5f;
+	const float ColumnWidth = (PanelWidth - 32.0f) / 3.0f;
+	const FLinearColor Accent(0.21f, 0.81f, 0.95f);
+	DrawPanelBox(Left, Top, PanelWidth, PanelHeight, FLinearColor(0.035f, 0.055f, 0.085f, 0.98f), Accent);
+	DrawText(TEXT("ARMORY   |   Click a weapon to equip   |   B / Esc to close"),
+		FLinearColor::White, Left + 16.0f, Top + 13.0f, nullptr, 1.03f);
 
-	DrawActionButton(PX + 16.0f, PY + 38.0f, 236.0f, 72.0f,
-		TEXT("[F1] VX-79 KESTREL\n34 DMG | Med-Long Rifle"),
-		FLinearColor(0.18f, 0.85f, 1.0f), EGlasslineUIAction::SelectVX79,
-		State.SelectedPrimaryWeapon == EGlasslineWeaponId::VX79_Kestrel);
+	for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(CategoryNames)); ++Index)
+	{
+		const float X = Left + 16.0f + (Index % 3) * ColumnWidth;
+		float Y = Top + 45.0f + (Index / 3) * SectionHeight;
+		DrawText(CategoryNames[Index], Accent, X + 2.0f, Y, nullptr, 0.90f);
+		Y += 20.0f;
 
-	DrawActionButton(PX + 268.0f, PY + 38.0f, 236.0f, 72.0f,
-		TEXT("[F2] KP-9 VIPER\n882 RPM | Suppressed SMG"),
-		FLinearColor(1.0f, 0.62f, 0.24f), EGlasslineUIAction::SelectKP9,
-		State.SelectedPrimaryWeapon == EGlasslineWeaponId::KP9_Viper);
+		for (const FGlasslineWeaponDefinition& Weapon : FGlasslineWeaponDefinition::GetArmory())
+		{
+			if (static_cast<int32>(Weapon.WeaponClass) == Index)
+			{
+				const bool bEquipped = Weapon.WeaponEnumId == State.SelectedPrimaryWeapon
+					|| Weapon.WeaponEnumId == State.SelectedSidearm;
+				DrawActionButton(X, Y, ColumnWidth - 9.0f, Step - 3.0f,
+					Weapon.DisplayName, Accent, EGlasslineUIAction::SelectWeapon, bEquipped, Weapon.WeaponEnumId);
+				Y += Step;
+			}
+		}
+	}
 }
 
 void AGlasslineHUD::DrawMainMenuOverlay(const FGlasslineHUDState& State, float W, float H)
 {
 	DrawRect(FLinearColor(0.01f, 0.02f, 0.04f, 0.68f), 0.0f, 0.0f, W, H);
 	const float MW = 560.0f;
-	const float MH = 590.0f;
+	const float MH = 648.0f;
 	const float MX = (W - MW) * 0.5f;
 	const float MY = FMath::Max(24.0f, (H - MH) * 0.5f);
 
 	DrawPanelBox(MX, MY, MW, MH, FLinearColor(0.03f, 0.05f, 0.09f, 0.94f), FLinearColor(0.18f, 0.85f, 1.0f, 0.90f));
-	DrawText(TEXT("GLASSLINE  //  TERMINAL LOCKDOWN"), FLinearColor(0.18f, 0.85f, 1.0f), MX + 28.0f, MY + 22.0f, nullptr, 1.45f);
+	DrawText(TEXT("GLASSLINE  //  RELAY CONTROL"), FLinearColor(0.18f, 0.85f, 1.0f), MX + 28.0f, MY + 22.0f, nullptr, 1.45f);
 	DrawText(TEXT("5v5 Tactical Cyber-Transit Operations"), FLinearColor(0.75f, 0.82f, 0.88f), MX + 28.0f, MY + 50.0f, nullptr, 0.95f);
 
 	float Y = MY + 86.0f;
@@ -381,8 +407,13 @@ void AGlasslineHUD::DrawMainMenuOverlay(const FGlasslineHUDState& State, float W
 	Y += 54.0f;
 
 	DrawActionButton(MX + 28.0f, Y, 504.0f, 44.0f,
-		FString::Printf(TEXT("PRIMARY:  %s  (+ S-4 TALON)"), *GlasslineHUDHelpers::WeaponLabel(State.SelectedPrimaryWeapon)),
+		FString::Printf(TEXT("PRIMARY:  %s"), *GlasslineHUDHelpers::WeaponLabel(State.SelectedPrimaryWeapon)),
 		Cyan, EGlasslineUIAction::MenuTogglePrimaryWeapon);
+	Y += 54.0f;
+
+	DrawActionButton(MX + 28.0f, Y, 504.0f, 44.0f,
+		FString::Printf(TEXT("MAP:  %s  (CLICK TO CHANGE)"), AGlasslineTerminalBuilder::GetArenaName(State.SelectedArena)),
+		Cyan, EGlasslineUIAction::MenuCycleArena);
 	Y += 54.0f;
 
 	DrawActionButton(MX + 28.0f, Y, 504.0f, 44.0f,

@@ -47,8 +47,27 @@ void UGlasslineWeaponComponent::ConfigureWeapon(const FGlasslineWeaponDefinition
 	ResetForRound();
 }
 
+void UGlasslineWeaponComponent::SelectWeaponForRound(const FGlasslineWeaponDefinition& InDef)
+{
+	if (WeaponDef.WeaponEnumId == InDef.WeaponEnumId)
+	{
+		return;
+	}
+
+	CancelReload();
+	StowedAmmo.Add(WeaponDef.WeaponEnumId, FStoredAmmo{ MagazineAmmo, ReserveAmmo });
+	WeaponDef = InDef;
+	const FStoredAmmo* SavedAmmo = StowedAmmo.Find(InDef.WeaponEnumId);
+	MagazineAmmo = SavedAmmo ? SavedAmmo->Magazine : InDef.MagazineCapacity;
+	ReserveAmmo = SavedAmmo ? SavedAmmo->Reserve : InDef.InitialReserveAmmo;
+	ConsecutiveShots = 0;
+	CurrentRecoilOffset = FVector2D::ZeroVector;
+	bLastTriggerDryFired = false;
+}
+
 void UGlasslineWeaponComponent::ResetForRound()
 {
+	StowedAmmo.Reset();
 	bIsReloading = false;
 	ReloadElapsed = 0.0f;
 	CooldownRemaining = 0.0f;
@@ -127,50 +146,66 @@ bool UGlasslineWeaponComponent::FireShot(
 
 	const FVector AimDir = RecoiledAim.Vector();
 	const float ConeRad = FMath::DegreesToRadians(SpreadDeg);
-	const FVector ShotDir = OptionalRng
-		? OptionalRng->VRandCone(AimDir, ConeRad)
-		: FMath::VRandCone(AimDir, ConeRad);
-
-	const FVector TraceEnd = MuzzleLocation + ShotDir * WeaponDef.MaxRangeCm;
-
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(GlasslineWeaponTrace), true, OwnerActor);
-	Params.AddIgnoredActor(OwnerActor);
-	Params.bReturnPhysicalMaterial = false;
-
-	FHitResult HitResult;
-	const bool bHit = World->LineTraceSingleByChannel(HitResult, MuzzleLocation, TraceEnd, ECC_Visibility, Params);
 	if (OutHit)
 	{
-		*OutHit = HitResult;
+		*OutHit = FHitResult();
 	}
 
-	if (bHit && HitResult.GetActor())
+	struct FPendingHit
 	{
-		if (IGlasslineDamageable* Damageable = Cast<IGlasslineDamageable>(HitResult.GetActor()))
+		AActor* Target = nullptr;
+		FGlasslineDamageSpec Damage;
+	};
+	TArray<FPendingHit, TInlineAllocator<8>> PendingHits;
+	const IGlasslineDamageable* Instigator = Cast<IGlasslineDamageable>(OwnerActor);
+	const EGlasslineTeam InstigatorTeam = Instigator ? Instigator->GetCombatTeam() : EGlasslineTeam::None;
+	const int32 Pellets = FMath::Max(1, WeaponDef.PelletsPerShot);
+	for (int32 Pellet = 0; Pellet < Pellets; ++Pellet)
+	{
+		const FVector ShotDir = OptionalRng
+			? OptionalRng->VRandCone(AimDir, ConeRad)
+			: FMath::VRandCone(AimDir, ConeRad);
+		FHitResult Hit;
+		if (!World->LineTraceSingleByChannel(Hit, MuzzleLocation, MuzzleLocation + ShotDir * WeaponDef.MaxRangeCm, ECC_Visibility, Params))
 		{
-			EGlasslineTeam InstigatorTeam = EGlasslineTeam::None;
-			if (const IGlasslineDamageable* InstigatorDamageable = Cast<IGlasslineDamageable>(OwnerActor))
-			{
-				InstigatorTeam = InstigatorDamageable->GetCombatTeam();
-			}
+			continue;
+		}
+		if (OutHit && !OutHit->bBlockingHit)
+		{
+			*OutHit = Hit;
+		}
 
-			bool bIsHeadshot = false;
-			if (const AGlasslineCharacter* VictimChar = Cast<AGlasslineCharacter>(HitResult.GetActor()))
-			{
-				bIsHeadshot = (HitResult.GetComponent() == VictimChar->GetHeadVisualMesh())
-					|| (HitResult.ImpactPoint.Z >= VictimChar->GetActorLocation().Z + 52.0f);
-			}
-
-			FGlasslineDamageSpec Spec;
-			Spec.BaseDamage = WeaponDef.BaseDamage * (bIsHeadshot ? WeaponDef.HeadshotMultiplier : 1.0f);
-			Spec.bHeadshot = bIsHeadshot;
-			Spec.InstigatorTeam = InstigatorTeam;
-			Spec.HitLocation = HitResult.ImpactPoint;
-			Spec.ShotDirection = ShotDir;
-			Spec.InstigatorActor = OwnerActor;
-			Spec.WeaponId = WeaponDef.WeaponId;
-
-			Damageable->ApplyGlasslineDamage(Spec);
+		AActor* Target = Hit.GetActor();
+		if (!Cast<IGlasslineDamageable>(Target))
+		{
+			continue;
+		}
+		FPendingHit* Pending = PendingHits.FindByPredicate([Target](const FPendingHit& Entry)
+		{
+			return Entry.Target == Target;
+		});
+		if (!Pending)
+		{
+			Pending = &PendingHits.AddDefaulted_GetRef();
+			Pending->Target = Target;
+			Pending->Damage.InstigatorTeam = InstigatorTeam;
+			Pending->Damage.HitLocation = Hit.ImpactPoint;
+			Pending->Damage.ShotDirection = ShotDir;
+			Pending->Damage.InstigatorActor = OwnerActor;
+			Pending->Damage.WeaponId = WeaponDef.WeaponId;
+		}
+		Pending->Damage.BaseDamage += WeaponDef.GetTraceDamage(Hit.Distance);
+		if (const AGlasslineCharacter* Victim = Cast<AGlasslineCharacter>(Target))
+		{
+			Pending->Damage.bHeadshot |= Hit.GetComponent() == Victim->GetHeadVisualMesh();
+		}
+	}
+	for (const FPendingHit& Pending : PendingHits)
+	{
+		if (IGlasslineDamageable* Damageable = Cast<IGlasslineDamageable>(Pending.Target))
+		{
+			Damageable->ApplyGlasslineDamage(Pending.Damage);
 		}
 	}
 

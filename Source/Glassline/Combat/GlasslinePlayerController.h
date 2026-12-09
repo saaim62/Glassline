@@ -32,7 +32,7 @@ public:
 
 	void NotifyDealtDamage(bool bWasHeadshot, bool bEliminated);
 	void NotifyTookDamage(const FVector& HitLocation, AActor* InstigatorActor);
-	void ExecuteUIAction(uint8 RawAction);
+	void ExecuteUIAction(uint8 RawAction, EGlasslineWeaponId WeaponId = EGlasslineWeaponId::None);
 
 private:
 	void OnMoveForward(float Value);
@@ -64,9 +64,14 @@ private:
 
 	void AdjustSettingAndSave(float DeltaSens, float DeltaFov, float DeltaVol, bool bCyclePreset, bool bCycleFPS, bool bCycleDiff, bool bToggleTeam, bool bToggleWeapon);
 	void UpdateSpectatorTarget();
+	void SetLoadoutOpen(bool bOpen);
+	void SelectLoadoutWeapon(EGlasslineWeaponId WeaponId);
+	bool AllowsCombatInput() const;
+	void PublishHUDChanges();
 
 	TWeakObjectPtr<AGlasslineCharacter> OwnedCombatCharacter;
 	FOnGlasslineHUDStateChanged HUDStateChangedDelegate;
+	TOptional<FGlasslineHUDState> LastPublishedHUD;
 	bool bFiringHeld = false;
 	bool bScoreboardHeld = false;
 	bool bPauseMenuOpen = false;

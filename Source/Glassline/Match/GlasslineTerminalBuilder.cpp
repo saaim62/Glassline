@@ -2,11 +2,14 @@
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/LightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/DecalActor.h"
+#include "Engine/Light.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
@@ -512,4 +515,231 @@ bool AGlasslineTerminalBuilder::CaptureWorldCameraToPNG(
 
 	CaptureActor->Destroy();
 	return bSaved;
+}
+
+const TCHAR* AGlasslineTerminalBuilder::GetArenaName(EGlasslineArena Arena)
+{
+	switch (Arena)
+	{
+	case EGlasslineArena::FreightYard:
+		return TEXT("Freight Yard");
+	case EGlasslineArena::CoolingWorks:
+		return TEXT("Cooling Works");
+	default:
+		return TEXT("Terminal");
+	}
+}
+
+EGlasslineArena AGlasslineTerminalBuilder::GetNextArena(EGlasslineArena Arena)
+{
+	switch (Arena)
+	{
+	case EGlasslineArena::Terminal: return EGlasslineArena::FreightYard;
+	case EGlasslineArena::FreightYard: return EGlasslineArena::CoolingWorks;
+	default: return EGlasslineArena::Terminal;
+	}
+}
+
+TArray<FTransform> AGlasslineTerminalBuilder::GetArenaSpawns(EGlasslineArena Arena, EGlasslineTeam Team)
+{
+	const bool bRunner = Team == EGlasslineTeam::Runners;
+	if (Arena == EGlasslineArena::Terminal)
+	{
+		return bRunner ? GetRunnerSpawnTransforms() : GetWardenSpawnTransforms();
+	}
+
+	TArray<FTransform> Spawns;
+	const float Side = bRunner ? -1.0f : 1.0f;
+	for (int32 Index = 0; Index < 5; ++Index)
+	{
+		const float Lane = static_cast<float>(Index - 2) * 165.0f;
+		if (Arena == EGlasslineArena::FreightYard)
+		{
+			Spawns.Emplace(FRotator(0.0f, bRunner ? 0.0f : 180.0f, 0.0f), FVector(Side * 3380.0f, Lane, 110.0f));
+		}
+		else
+		{
+			Spawns.Emplace(FRotator(0.0f, bRunner ? 90.0f : -90.0f, 0.0f), FVector(Lane, Side * 2790.0f, 110.0f));
+		}
+	}
+	return Spawns;
+}
+
+FVector AGlasslineTerminalBuilder::GetArenaSiteLocation(EGlasslineArena Arena, EGlasslineSiteId Site)
+{
+	const bool bSecond = Site == EGlasslineSiteId::Array;
+	switch (Arena)
+	{
+	case EGlasslineArena::FreightYard:
+		return bSecond ? FVector(-320.0f, 2100.0f, 20.0f) : FVector(650.0f, -2100.0f, 20.0f);
+	case EGlasslineArena::CoolingWorks:
+		return bSecond ? FVector(2680.0f, 480.0f, 20.0f) : FVector(-2480.0f, -430.0f, 20.0f);
+	default:
+		return bSecond ? GetArraySiteLocation() : GetExchangeSiteLocation();
+	}
+}
+
+TArray<FVector> AGlasslineTerminalBuilder::GetArenaApproach(
+	EGlasslineArena Arena, EGlasslineSiteId Site, EGlasslineTeam Team, int32 EntranceIndex)
+{
+	const FVector Target = GetArenaSiteLocation(Arena, Site);
+	const float Side = Team == EGlasslineTeam::Runners ? -1.0f : 1.0f;
+	const float Lane = (EntranceIndex % 2 == 0) ? -1.0f : 1.0f;
+	if (Arena == EGlasslineArena::FreightYard)
+	{
+		const float CorridorY = Target.Y + Lane * 410.0f;
+		return { FVector(Side * 2300.0f, CorridorY, 90.0f), FVector(Target.X + Side * 540.0f, CorridorY, 90.0f) };
+	}
+
+	const float CorridorX = Target.X + Lane * 440.0f;
+	return { FVector(CorridorX, Side * 2140.0f, 90.0f), FVector(CorridorX, Target.Y + Side * 480.0f, 90.0f) };
+}
+
+bool AGlasslineTerminalBuilder::BuildAlternateArena(UWorld* World, EGlasslineArena Arena)
+{
+	if (!World || Arena == EGlasslineArena::Terminal)
+	{
+		return false;
+	}
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!Cube)
+	{
+		return false;
+	}
+
+	// Replace the authored Terminal only in the newly loaded game world. Its packaged
+	// navigation volume stays in place and covers both of the separately laid-out arenas.
+	TArray<AActor*> PreviousArenaActors;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (Actor->IsA<AStaticMeshActor>() || Actor->IsA<ADecalActor>() || Actor->IsA<ALight>()
+			|| Actor->IsA<ASkyLight>() || Actor->IsA<AExponentialHeightFog>()
+			|| Actor->IsA<APostProcessVolume>() || Actor->IsA<AGlasslineRelaySite>())
+		{
+			PreviousArenaActors.Add(Actor);
+		}
+	}
+	for (AActor* Actor : PreviousArenaActors)
+	{
+		Actor->Destroy();
+	}
+
+	UMaterialInterface* BaseMaterial = LoadObject<UMaterialInterface>(
+		nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	const bool bFreight = Arena == EGlasslineArena::FreightYard;
+	const FLinearColor Floor(0.21f, 0.24f, 0.26f);
+	const FLinearColor Wall(0.32f, 0.37f, 0.40f);
+	const FLinearColor Accent = bFreight ? FLinearColor(0.39f, 0.24f, 0.11f) : FLinearColor(0.14f, 0.35f, 0.38f);
+	const auto Block = [World, Cube, BaseMaterial](const TCHAR* Label, const FVector& Center,
+		const FVector& Size, const FLinearColor& Color)
+	{
+		GlasslineGrayboxInternal::SpawnBoxBlock(World, Cube, BaseMaterial, Label, Center, Size, Color);
+	};
+	Block(TEXT("Arena Slab"), FVector(0, 0, -20), FVector(8200, 6600, 40), Floor);
+	for (float Side : { -1.0f, 1.0f })
+	{
+		Block(TEXT("Arena Boundary"), FVector(Side * 4060, 0, 230), FVector(80, 6600, 460), Wall);
+		Block(TEXT("Arena Boundary"), FVector(0, Side * 3260, 230), FVector(8200, 80, 460), Wall);
+	}
+
+	if (bFreight)
+	{
+		// Long outer freight lanes and alternating containers in the cross-yard.
+		Block(TEXT("North Container Bank"), FVector(-1420, -890, 142), FVector(970, 410, 284), Accent);
+		Block(TEXT("South Container Bank"), FVector(1390, 910, 142), FVector(1040, 440, 284), Accent);
+		Block(TEXT("Center Gantry Base"), FVector(110, 20, 195), FVector(650, 1040, 390), Wall);
+		Block(TEXT("Runner Unloading Shelter"), FVector(-2730, -210, 128), FVector(480, 720, 256), Wall);
+		Block(TEXT("Warden Unloading Shelter"), FVector(2730, 260, 128), FVector(480, 720, 256), Wall);
+		Block(TEXT("Freight Low Cover"), FVector(-220, -1470, 64), FVector(420, 220, 128), Accent);
+		Block(TEXT("Freight Low Cover"), FVector(420, 1450, 64), FVector(420, 220, 128), Accent);
+	}
+	else
+	{
+		// North/south spawns and asymmetric service aisles around central cooling equipment.
+		Block(TEXT("Cooling Turbine Hall"), FVector(0, 0, 210), FVector(1570, 720, 420), Accent);
+		Block(TEXT("West Pump Bank"), FVector(-1480, 570, 152), FVector(620, 920, 304), Wall);
+		Block(TEXT("East Pump Bank"), FVector(1470, -560, 152), FVector(620, 900, 304), Wall);
+		Block(TEXT("South Baffle"), FVector(-330, -1930, 150), FVector(1250, 210, 300), Accent);
+		Block(TEXT("North Baffle"), FVector(350, 1930, 150), FVector(1250, 210, 300), Accent);
+		Block(TEXT("Low Pipe Barrier"), FVector(-2840, 370, 58), FVector(440, 170, 116), Accent);
+		Block(TEXT("Low Pipe Barrier"), FVector(2640, -430, 58), FVector(440, 170, 116), Accent);
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	for (EGlasslineSiteId Site : { EGlasslineSiteId::Exchange, EGlasslineSiteId::Array })
+	{
+		const FVector Location = GetArenaSiteLocation(Arena, Site);
+		Block(TEXT("Relay Site Pad"), Location - FVector(0, 0, 16), FVector(450, 450, 8), Accent);
+		if (AGlasslineRelaySite* Relay = World->SpawnActor<AGlasslineRelaySite>(
+			AGlasslineRelaySite::StaticClass(), Location, FRotator::ZeroRotator, Params))
+		{
+			Relay->ConfigureSite(Site, 3.0f, 4.0f);
+		}
+	}
+	if (ADirectionalLight* Key = World->SpawnActor<ADirectionalLight>(
+		ADirectionalLight::StaticClass(), FVector(0, 0, 1400), FRotator(-52, 42, 0), Params))
+	{
+		if (ULightComponent* Component = Key->GetLightComponent())
+		{
+			Component->SetMobility(EComponentMobility::Movable);
+			Component->SetIntensity(bFreight ? 5.0f : 3.0f);
+			Component->SetLightColor(FLinearColor(0.80f, 0.89f, 1.0f));
+		}
+	}
+
+	if (UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World))
+	{
+		Nav->Build();
+	}
+	return true;
+}
+
+void AGlasslineTerminalBuilder::ApplyCombatLighting(UWorld* World, EGlasslineArena Arena)
+{
+	if (!World || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (APostProcessVolume* Exposure = World->SpawnActor<APostProcessVolume>(
+		APostProcessVolume::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params))
+	{
+		Exposure->bUnbound = true;
+		Exposure->Priority = 100.0f;
+		FPostProcessSettings& Settings = Exposure->Settings;
+		Settings.bOverride_AutoExposureMethod = true;
+		Settings.AutoExposureMethod = EAutoExposureMethod::AEM_Histogram;
+		Settings.bOverride_AutoExposureMinBrightness = true;
+		Settings.bOverride_AutoExposureMaxBrightness = true;
+		// Equal exposure limits eliminate the bright/dark pumping after bright signs or gunfire.
+		Settings.AutoExposureMinBrightness = 0.25f;
+		Settings.AutoExposureMaxBrightness = 0.25f;
+		Settings.bOverride_AutoExposureBias = true;
+		Settings.AutoExposureBias = 0.50f;
+		Settings.bOverride_VignetteIntensity = true;
+		Settings.VignetteIntensity = 0.05f;
+		Settings.bOverride_BloomIntensity = true;
+		Settings.BloomIntensity = 0.20f;
+		Settings.bOverride_MotionBlurAmount = true;
+		Settings.MotionBlurAmount = 0.0f;
+	}
+
+	// Constant neutral fill on playable routes, including presets where Lumen is disabled.
+	const TArray<FVector> Positions = Arena == EGlasslineArena::Terminal
+		? TArray<FVector>{ FVector(-3100, 0, 410), FVector(-1670, -880, 410), FVector(-1320, 950, 410),
+			FVector(620, -680, 390), FVector(2800, 200, 420), FVector(-870, 2450, 300),
+			FVector(640, 1660, 515), FVector(750, 2460, 640), FVector(2080, 2450, 450),
+			FVector(-2170, 2480, 335), FVector(3500, 880, 435) }
+		: TArray<FVector>{ FVector(-2600, -1750, 530), FVector(-2600, 1750, 530),
+			FVector(2600, -1750, 530), FVector(2600, 1750, 530), FVector(-2550, 0, 510),
+			FVector(2550, 0, 510), FVector(0, -2400, 530), FVector(0, 2400, 530) };
+	for (const FVector& Location : Positions)
+	{
+		GlasslineGrayboxInternal::SpawnAccentLight(World, TEXT("Light_CombatFill"), Location,
+			FLinearColor(0.81f, 0.89f, 1.0f), 4200.0f, 1400.0f);
+	}
 }

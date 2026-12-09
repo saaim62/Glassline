@@ -109,6 +109,12 @@ struct GLASSLINE_API FGlasslineHUDState
 	EGlasslineWeaponId SelectedPrimaryWeapon = EGlasslineWeaponId::VX79_Kestrel;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
+	EGlasslineWeaponId SelectedSidearm = EGlasslineWeaponId::S4_Talon;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
+	EGlasslineArena SelectedArena = EGlasslineArena::Terminal;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
 	float ReloadProgress = 0.0f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Glassline|HUD")
