@@ -17,6 +17,7 @@
 #include "Match/GlasslineGameState.h"
 #include "Match/GlasslineRelaySite.h"
 #include "Match/GlasslineTerminalBuilder.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
@@ -141,7 +142,7 @@ bool FGlasslineThreeWeaponsAndSettingsTest::RunTest(const FString& Parameters)
 	Custom.PreferredDifficulty = EGlasslineDifficultyPreset::Veteran;
 	Custom.PreferredPrimaryWeapon = EGlasslineWeaponId::M50_Titan;
 	Custom.PreferredSidearm = EGlasslineWeaponId::P8_Wren;
-	Custom.PreferredArena = EGlasslineArena::CoolingWorks;
+	Custom.PreferredArena = EGlasslineArena::SunbreakDistrict;
 
 	UGlasslineUserSettingsLibrary::SetAndSave(Custom, false, true, TempSettingsPath);
 	UGlasslineUserSettingsLibrary::ResetToDefaults();
@@ -157,7 +158,7 @@ bool FGlasslineThreeWeaponsAndSettingsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Preferred team persisted"), Reloaded.PreferredTeam, EGlasslineTeam::Wardens);
 	TestEqual(TEXT("Preferred primary weapon persisted"), Reloaded.PreferredPrimaryWeapon, EGlasslineWeaponId::M50_Titan);
 	TestEqual(TEXT("Preferred sidearm persisted"), Reloaded.PreferredSidearm, EGlasslineWeaponId::P8_Wren);
-	TestEqual(TEXT("Preferred map persisted"), Reloaded.PreferredArena, EGlasslineArena::CoolingWorks);
+	TestEqual(TEXT("Preferred map persisted"), Reloaded.PreferredArena, EGlasslineArena::SunbreakDistrict);
 
 	IFileManager::Get().Delete(*TempSettingsPath);
 	UGlasslineUserSettingsLibrary::ResetToDefaults();
@@ -504,10 +505,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FGlasslineAlternateArenasTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
-	TestEqual(TEXT("Arena picker returns to Terminal after three choices"),
-		AGlasslineTerminalBuilder::GetNextArena(AGlasslineTerminalBuilder::GetNextArena(
-			AGlasslineTerminalBuilder::GetNextArena(EGlasslineArena::Terminal))), EGlasslineArena::Terminal);
-	for (const EGlasslineArena Arena : { EGlasslineArena::FreightYard, EGlasslineArena::CoolingWorks })
+	EGlasslineArena Next = EGlasslineArena::Terminal;
+	TSet<EGlasslineArena> AvailableArenas;
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		AvailableArenas.Add(Next);
+		Next = AGlasslineTerminalBuilder::GetNextArena(Next);
+	}
+	TestEqual(TEXT("Arena picker exposes all four choices"), AvailableArenas.Num(), 4);
+	TestEqual(TEXT("Arena picker wraps to Terminal"), Next, EGlasslineArena::Terminal);
+	for (const EGlasslineArena Arena : { EGlasslineArena::FreightYard, EGlasslineArena::CoolingWorks, EGlasslineArena::SunbreakDistrict })
 	{
 		FTestWorldWrapper Wrapper;
 		if (!TestTrue(TEXT("Create alternate arena world"), Wrapper.CreateTestWorld(EWorldType::Game)))
@@ -538,5 +545,34 @@ bool FGlasslineAlternateArenasTest::RunTest(const FString& Parameters)
 		}
 		Wrapper.DestroyTestWorld(true);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FGlasslineVisualDefaultsTest,
+	"Glassline.Release.VisualDefaults",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+bool FGlasslineVisualDefaultsTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	const FGlasslinePersistedSettings Previous = UGlasslineUserSettingsLibrary::Get();
+	const FString TempPath = FPaths::ProjectSavedDir() / TEXT("GlasslineVisualDefaultsTest.json");
+	TestTrue(TEXT("Create legacy graphics settings"), FFileHelper::SaveStringToFile(
+		TEXT("{\"version\":1,\"videoPreset\":\"Performance\",\"frameRateCap\":120,\"mouseSensitivity\":1.7}"), *TempPath));
+	TestTrue(TEXT("Load legacy default profile"), UGlasslineUserSettingsLibrary::LoadFromDisk(TempPath));
+	TestEqual(TEXT("Legacy default uses Visual"), UGlasslineUserSettingsLibrary::Get().VideoPreset, EGlasslineGraphicsPreset::Visual);
+	TestEqual(TEXT("Legacy default caps at 60 FPS"), UGlasslineUserSettingsLibrary::Get().FrameRateCap, 60.0f);
+	TestEqual(TEXT("Existing control settings retained"), UGlasslineUserSettingsLibrary::Get().MouseSensitivity, 1.7f);
+
+	FGlasslinePersistedSettings Updated = UGlasslineUserSettingsLibrary::Get();
+	Updated.VideoPreset = EGlasslineGraphicsPreset::VisualUltra;
+	Updated.PreferredArena = EGlasslineArena::SunbreakDistrict;
+	UGlasslineUserSettingsLibrary::SetAndSave(Updated, false, true, TempPath);
+	TestTrue(TEXT("Load new Ultra profile and arena"), UGlasslineUserSettingsLibrary::LoadFromDisk(TempPath));
+	TestEqual(TEXT("Ultra retains its selection"), UGlasslineUserSettingsLibrary::Get().VideoPreset, EGlasslineGraphicsPreset::VisualUltra);
+	TestEqual(TEXT("Sunbreak retains its selection"), UGlasslineUserSettingsLibrary::Get().PreferredArena, EGlasslineArena::SunbreakDistrict);
+	IFileManager::Get().Delete(*TempPath);
+	UGlasslineUserSettingsLibrary::SetAndSave(Previous, false, false);
 	return true;
 }

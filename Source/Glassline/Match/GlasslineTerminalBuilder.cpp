@@ -12,6 +12,7 @@
 #include "Engine/Light.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PointLight.h"
+#include "Engine/SkyAtmosphere.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMeshActor.h"
@@ -24,6 +25,7 @@
 #include "ImageUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Match/GlasslineRelaySite.h"
+#include "Match/GlasslineSunbreakArena.h"
 #include "Misc/Paths.h"
 #include "NavigationSystem.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
@@ -525,9 +527,21 @@ const TCHAR* AGlasslineTerminalBuilder::GetArenaName(EGlasslineArena Arena)
 		return TEXT("Freight Yard");
 	case EGlasslineArena::CoolingWorks:
 		return TEXT("Cooling Works");
+	case EGlasslineArena::SunbreakDistrict:
+		return TEXT("Sunbreak District");
 	default:
 		return TEXT("Terminal");
 	}
+}
+
+const TCHAR* AGlasslineTerminalBuilder::GetArenaSiteName(EGlasslineArena Arena, EGlasslineSiteId Site)
+{
+	const bool bSecond = Site == EGlasslineSiteId::Array;
+	if (Arena == EGlasslineArena::SunbreakDistrict)
+	{
+		return bSecond ? TEXT("Solar Yard") : TEXT("Cistern Court");
+	}
+	return bSecond ? TEXT("Array") : TEXT("Exchange");
 }
 
 EGlasslineArena AGlasslineTerminalBuilder::GetNextArena(EGlasslineArena Arena)
@@ -536,6 +550,7 @@ EGlasslineArena AGlasslineTerminalBuilder::GetNextArena(EGlasslineArena Arena)
 	{
 	case EGlasslineArena::Terminal: return EGlasslineArena::FreightYard;
 	case EGlasslineArena::FreightYard: return EGlasslineArena::CoolingWorks;
+	case EGlasslineArena::CoolingWorks: return EGlasslineArena::SunbreakDistrict;
 	default: return EGlasslineArena::Terminal;
 	}
 }
@@ -557,9 +572,14 @@ TArray<FTransform> AGlasslineTerminalBuilder::GetArenaSpawns(EGlasslineArena Are
 		{
 			Spawns.Emplace(FRotator(0.0f, bRunner ? 0.0f : 180.0f, 0.0f), FVector(Side * 3380.0f, Lane, 110.0f));
 		}
-		else
+		else if (Arena == EGlasslineArena::CoolingWorks)
 		{
 			Spawns.Emplace(FRotator(0.0f, bRunner ? 90.0f : -90.0f, 0.0f), FVector(Lane, Side * 2790.0f, 110.0f));
+		}
+		else
+		{
+			const FVector Center = bRunner ? FVector(-3100, -2440, 110) : FVector(3130, 2050, 110);
+			Spawns.Emplace(FRotator(0.0f, bRunner ? 32.0f : -143.0f, 0.0f), Center + FVector(0, Lane, 0));
 		}
 	}
 	return Spawns;
@@ -574,6 +594,8 @@ FVector AGlasslineTerminalBuilder::GetArenaSiteLocation(EGlasslineArena Arena, E
 		return bSecond ? FVector(-320.0f, 2100.0f, 20.0f) : FVector(650.0f, -2100.0f, 20.0f);
 	case EGlasslineArena::CoolingWorks:
 		return bSecond ? FVector(2680.0f, 480.0f, 20.0f) : FVector(-2480.0f, -430.0f, 20.0f);
+	case EGlasslineArena::SunbreakDistrict:
+		return bSecond ? FVector(2000, 760, 20) : FVector(-1900, 1680, 20);
 	default:
 		return bSecond ? GetArraySiteLocation() : GetExchangeSiteLocation();
 	}
@@ -589,6 +611,33 @@ TArray<FVector> AGlasslineTerminalBuilder::GetArenaApproach(
 	{
 		const float CorridorY = Target.Y + Lane * 410.0f;
 		return { FVector(Side * 2300.0f, CorridorY, 90.0f), FVector(Target.X + Side * 540.0f, CorridorY, 90.0f) };
+	}
+
+	if (Arena == EGlasslineArena::SunbreakDistrict)
+	{
+		const bool bRunner = Team == EGlasslineTeam::Runners;
+		const bool bFirstRoute = Lane < 0.0f;
+		if (Site == EGlasslineSiteId::Exchange)
+		{
+			if (bRunner)
+			{
+				return bFirstRoute
+					? TArray<FVector>{ FVector(-3610, -620, 90), FVector(-3130, 870, 90), FVector(-2260, 1540, 90) }
+					: TArray<FVector>{ FVector(-1430, -1600, 90), FVector(-1650, 180, 90), FVector(-1840, 970, 90) };
+			}
+			return bFirstRoute
+				? TArray<FVector>{ FVector(1580, 2720, 90), FVector(-210, 2510, 90), FVector(-1830, 2310, 90) }
+				: TArray<FVector>{ FVector(1660, 820, 90), FVector(230, 845, 90), FVector(-1520, 1010, 90) };
+		}
+		if (bRunner)
+		{
+			return bFirstRoute
+				? TArray<FVector>{ FVector(-1270, -2000, 90), FVector(525, -1650, 90), FVector(1790, -765, 90) }
+				: TArray<FVector>{ FVector(-1520, -1680, 90), FVector(-41, -50, 90), FVector(1410, 440, 90) };
+		}
+		return bFirstRoute
+			? TArray<FVector>{ FVector(3100, 1080, 90), FVector(2480, 700, 90) }
+			: TArray<FVector>{ FVector(1760, 2250, 90), FVector(1510, 1480, 90), FVector(1700, 680, 90) };
 	}
 
 	const float CorridorX = Target.X + Lane * 440.0f;
@@ -613,8 +662,9 @@ bool AGlasslineTerminalBuilder::BuildAlternateArena(UWorld* World, EGlasslineAre
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* Actor = *It;
-		if (Actor->IsA<AStaticMeshActor>() || Actor->IsA<ADecalActor>() || Actor->IsA<ALight>()
-			|| Actor->IsA<ASkyLight>() || Actor->IsA<AExponentialHeightFog>()
+		if (Actor->ActorHasTag(FName(TEXT("GlasslineArenaGeometry")))
+			|| Actor->IsA<AStaticMeshActor>() || Actor->IsA<ADecalActor>() || Actor->IsA<ALight>()
+			|| Actor->IsA<ASkyLight>() || Actor->IsA<ASkyAtmosphere>() || Actor->IsA<AExponentialHeightFog>()
 			|| Actor->IsA<APostProcessVolume>() || Actor->IsA<AGlasslineRelaySite>())
 		{
 			PreviousArenaActors.Add(Actor);
@@ -628,6 +678,11 @@ bool AGlasslineTerminalBuilder::BuildAlternateArena(UWorld* World, EGlasslineAre
 	UMaterialInterface* BaseMaterial = LoadObject<UMaterialInterface>(
 		nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	const bool bFreight = Arena == EGlasslineArena::FreightYard;
+	const bool bSunbreak = Arena == EGlasslineArena::SunbreakDistrict;
+	if (bSunbreak && !GlasslineSunbreak::Build(World))
+	{
+		return false;
+	}
 	const FLinearColor Floor(0.21f, 0.24f, 0.26f);
 	const FLinearColor Wall(0.32f, 0.37f, 0.40f);
 	const FLinearColor Accent = bFreight ? FLinearColor(0.39f, 0.24f, 0.11f) : FLinearColor(0.14f, 0.35f, 0.38f);
@@ -636,34 +691,37 @@ bool AGlasslineTerminalBuilder::BuildAlternateArena(UWorld* World, EGlasslineAre
 	{
 		GlasslineGrayboxInternal::SpawnBoxBlock(World, Cube, BaseMaterial, Label, Center, Size, Color);
 	};
-	Block(TEXT("Arena Slab"), FVector(0, 0, -20), FVector(8200, 6600, 40), Floor);
-	for (float Side : { -1.0f, 1.0f })
+	if (!bSunbreak)
 	{
-		Block(TEXT("Arena Boundary"), FVector(Side * 4060, 0, 230), FVector(80, 6600, 460), Wall);
-		Block(TEXT("Arena Boundary"), FVector(0, Side * 3260, 230), FVector(8200, 80, 460), Wall);
-	}
+		Block(TEXT("Arena Slab"), FVector(0, 0, -20), FVector(8200, 6600, 40), Floor);
+		for (float Side : { -1.0f, 1.0f })
+		{
+			Block(TEXT("Arena Boundary"), FVector(Side * 4060, 0, 230), FVector(80, 6600, 460), Wall);
+			Block(TEXT("Arena Boundary"), FVector(0, Side * 3260, 230), FVector(8200, 80, 460), Wall);
+		}
 
-	if (bFreight)
-	{
-		// Long outer freight lanes and alternating containers in the cross-yard.
-		Block(TEXT("North Container Bank"), FVector(-1420, -890, 142), FVector(970, 410, 284), Accent);
-		Block(TEXT("South Container Bank"), FVector(1390, 910, 142), FVector(1040, 440, 284), Accent);
-		Block(TEXT("Center Gantry Base"), FVector(110, 20, 195), FVector(650, 1040, 390), Wall);
-		Block(TEXT("Runner Unloading Shelter"), FVector(-2730, -210, 128), FVector(480, 720, 256), Wall);
-		Block(TEXT("Warden Unloading Shelter"), FVector(2730, 260, 128), FVector(480, 720, 256), Wall);
-		Block(TEXT("Freight Low Cover"), FVector(-220, -1470, 64), FVector(420, 220, 128), Accent);
-		Block(TEXT("Freight Low Cover"), FVector(420, 1450, 64), FVector(420, 220, 128), Accent);
-	}
-	else
-	{
-		// North/south spawns and asymmetric service aisles around central cooling equipment.
-		Block(TEXT("Cooling Turbine Hall"), FVector(0, 0, 210), FVector(1570, 720, 420), Accent);
-		Block(TEXT("West Pump Bank"), FVector(-1480, 570, 152), FVector(620, 920, 304), Wall);
-		Block(TEXT("East Pump Bank"), FVector(1470, -560, 152), FVector(620, 900, 304), Wall);
-		Block(TEXT("South Baffle"), FVector(-330, -1930, 150), FVector(1250, 210, 300), Accent);
-		Block(TEXT("North Baffle"), FVector(350, 1930, 150), FVector(1250, 210, 300), Accent);
-		Block(TEXT("Low Pipe Barrier"), FVector(-2840, 370, 58), FVector(440, 170, 116), Accent);
-		Block(TEXT("Low Pipe Barrier"), FVector(2640, -430, 58), FVector(440, 170, 116), Accent);
+		if (bFreight)
+		{
+			// Long outer freight lanes and alternating containers in the cross-yard.
+			Block(TEXT("North Container Bank"), FVector(-1420, -890, 142), FVector(970, 410, 284), Accent);
+			Block(TEXT("South Container Bank"), FVector(1390, 910, 142), FVector(1040, 440, 284), Accent);
+			Block(TEXT("Center Gantry Base"), FVector(110, 20, 195), FVector(650, 1040, 390), Wall);
+			Block(TEXT("Runner Unloading Shelter"), FVector(-2730, -210, 128), FVector(480, 720, 256), Wall);
+			Block(TEXT("Warden Unloading Shelter"), FVector(2730, 260, 128), FVector(480, 720, 256), Wall);
+			Block(TEXT("Freight Low Cover"), FVector(-220, -1470, 64), FVector(420, 220, 128), Accent);
+			Block(TEXT("Freight Low Cover"), FVector(420, 1450, 64), FVector(420, 220, 128), Accent);
+		}
+		else
+		{
+			// North/south spawns and asymmetric service aisles around central cooling equipment.
+			Block(TEXT("Cooling Turbine Hall"), FVector(0, 0, 210), FVector(1570, 720, 420), Accent);
+			Block(TEXT("West Pump Bank"), FVector(-1480, 570, 152), FVector(620, 920, 304), Wall);
+			Block(TEXT("East Pump Bank"), FVector(1470, -560, 152), FVector(620, 900, 304), Wall);
+			Block(TEXT("South Baffle"), FVector(-330, -1930, 150), FVector(1250, 210, 300), Accent);
+			Block(TEXT("North Baffle"), FVector(350, 1930, 150), FVector(1250, 210, 300), Accent);
+			Block(TEXT("Low Pipe Barrier"), FVector(-2840, 370, 58), FVector(440, 170, 116), Accent);
+			Block(TEXT("Low Pipe Barrier"), FVector(2640, -430, 58), FVector(440, 170, 116), Accent);
+		}
 	}
 
 	FActorSpawnParameters Params;
@@ -671,21 +729,27 @@ bool AGlasslineTerminalBuilder::BuildAlternateArena(UWorld* World, EGlasslineAre
 	for (EGlasslineSiteId Site : { EGlasslineSiteId::Exchange, EGlasslineSiteId::Array })
 	{
 		const FVector Location = GetArenaSiteLocation(Arena, Site);
-		Block(TEXT("Relay Site Pad"), Location - FVector(0, 0, 16), FVector(450, 450, 8), Accent);
+		if (!bSunbreak)
+		{
+			Block(TEXT("Relay Site Pad"), Location - FVector(0, 0, 16), FVector(450, 450, 8), Accent);
+		}
 		if (AGlasslineRelaySite* Relay = World->SpawnActor<AGlasslineRelaySite>(
 			AGlasslineRelaySite::StaticClass(), Location, FRotator::ZeroRotator, Params))
 		{
 			Relay->ConfigureSite(Site, 3.0f, 4.0f);
 		}
 	}
-	if (ADirectionalLight* Key = World->SpawnActor<ADirectionalLight>(
-		ADirectionalLight::StaticClass(), FVector(0, 0, 1400), FRotator(-52, 42, 0), Params))
+	if (!bSunbreak)
 	{
-		if (ULightComponent* Component = Key->GetLightComponent())
+		if (ADirectionalLight* Key = World->SpawnActor<ADirectionalLight>(
+			ADirectionalLight::StaticClass(), FVector(0, 0, 1400), FRotator(-52, 42, 0), Params))
 		{
-			Component->SetMobility(EComponentMobility::Movable);
-			Component->SetIntensity(bFreight ? 5.0f : 3.0f);
-			Component->SetLightColor(FLinearColor(0.80f, 0.89f, 1.0f));
+			if (ULightComponent* Component = Key->GetLightComponent())
+			{
+				Component->SetMobility(EComponentMobility::Movable);
+				Component->SetIntensity(bFreight ? 5.0f : 3.0f);
+				Component->SetLightColor(FLinearColor(0.80f, 0.89f, 1.0f));
+			}
 		}
 	}
 
@@ -705,6 +769,7 @@ void AGlasslineTerminalBuilder::ApplyCombatLighting(UWorld* World, EGlasslineAre
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const bool bDaylight = Arena == EGlasslineArena::SunbreakDistrict;
 	if (APostProcessVolume* Exposure = World->SpawnActor<APostProcessVolume>(
 		APostProcessVolume::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params))
 	{
@@ -716,16 +781,25 @@ void AGlasslineTerminalBuilder::ApplyCombatLighting(UWorld* World, EGlasslineAre
 		Settings.bOverride_AutoExposureMinBrightness = true;
 		Settings.bOverride_AutoExposureMaxBrightness = true;
 		// Equal exposure limits eliminate the bright/dark pumping after bright signs or gunfire.
-		Settings.AutoExposureMinBrightness = 0.25f;
-		Settings.AutoExposureMaxBrightness = 0.25f;
+		Settings.AutoExposureMinBrightness = bDaylight ? 13.0f : 0.25f;
+		Settings.AutoExposureMaxBrightness = Settings.AutoExposureMinBrightness;
 		Settings.bOverride_AutoExposureBias = true;
-		Settings.AutoExposureBias = 0.50f;
+		Settings.AutoExposureBias = bDaylight ? 0.15f : 0.50f;
+		Settings.bOverride_LocalExposureHighlightContrastScale = true;
+		Settings.LocalExposureHighlightContrastScale = 0.82f;
+		Settings.bOverride_LocalExposureShadowContrastScale = true;
+		Settings.LocalExposureShadowContrastScale = 0.76f;
 		Settings.bOverride_VignetteIntensity = true;
 		Settings.VignetteIntensity = 0.05f;
 		Settings.bOverride_BloomIntensity = true;
 		Settings.BloomIntensity = 0.20f;
 		Settings.bOverride_MotionBlurAmount = true;
 		Settings.MotionBlurAmount = 0.0f;
+	}
+
+	if (bDaylight)
+	{
+		return;
 	}
 
 	// Constant neutral fill on playable routes, including presets where Lumen is disabled.

@@ -18,6 +18,7 @@ class GLASSLINE_API AGlasslineTerminalBuilder : public AActor
 public:
 
 	static const TCHAR* GetArenaName(EGlasslineArena Arena);
+	static const TCHAR* GetArenaSiteName(EGlasslineArena Arena, EGlasslineSiteId Site);
 	static EGlasslineArena GetNextArena(EGlasslineArena Arena);
 	static bool BuildAlternateArena(UWorld* World, EGlasslineArena Arena);
 	static void ApplyCombatLighting(UWorld* World, EGlasslineArena Arena);

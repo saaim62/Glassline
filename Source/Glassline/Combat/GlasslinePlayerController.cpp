@@ -195,6 +195,7 @@ FGlasslineHUDState AGlasslinePlayerController::GetHUDState() const
 	if (GS)
 	{
 		State.Match = GS->GetMatchSnapshot();
+		State.ActiveArena = GS->GetArena();
 		State.ScoreboardRows = GS->GetScoreboardRows();
 		State.Killfeed = GS->GetKillfeed();
 
@@ -203,7 +204,9 @@ FGlasslineHUDState AGlasslinePlayerController::GetHUDState() const
 		{
 			FGlasslineSiteWaypoint WP;
 			WP.SiteId = SiteId;
-			WP.Label = (SiteId == EGlasslineSiteId::Array) ? TEXT("[B] ARRAY") : TEXT("[A] EXCHANGE");
+			WP.Label = FString::Printf(TEXT("[%s] %s"),
+				SiteId == EGlasslineSiteId::Array ? TEXT("B") : TEXT("A"),
+				AGlasslineTerminalBuilder::GetArenaSiteName(State.ActiveArena, SiteId));
 			WP.WorldLocation = GS->GetObjectiveSiteWorldLocation(SiteId) + FVector(0.0f, 0.0f, 170.0f);
 			WP.bIsActiveRelaySite = (State.Match.Phase == EGlasslineMatchPhase::RelayActive && State.Match.Objective.TargetSite == SiteId);
 			State.SiteWaypoints.Add(WP);
@@ -636,10 +639,16 @@ void AGlasslinePlayerController::AdjustSettingAndSave(
 		{
 			S.VideoPreset = EGlasslineGraphicsPreset::Visual;
 		}
+		else if (S.VideoPreset == EGlasslineGraphicsPreset::Visual)
+		{
+			S.VideoPreset = EGlasslineGraphicsPreset::VisualUltra;
+		}
 		else
 		{
 			S.VideoPreset = EGlasslineGraphicsPreset::CompetitiveLow;
 		}
+		S.FrameRateCap = (S.VideoPreset == EGlasslineGraphicsPreset::Visual
+			|| S.VideoPreset == EGlasslineGraphicsPreset::VisualUltra) ? 60.0f : 120.0f;
 	}
 	if (bCycleFPS)
 	{

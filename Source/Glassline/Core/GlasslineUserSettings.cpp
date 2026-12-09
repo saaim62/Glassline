@@ -40,7 +40,7 @@ namespace GlasslineSettingsInternal
 		{
 			In.PreferredSidearm = EGlasslineWeaponId::S4_Talon;
 		}
-		if (In.PreferredArena > EGlasslineArena::CoolingWorks)
+		if (In.PreferredArena > EGlasslineArena::SunbreakDistrict)
 		{
 			In.PreferredArena = EGlasslineArena::Terminal;
 		}
@@ -123,6 +123,8 @@ namespace GlasslineSettingsInternal
 		{
 		case EGlasslineGraphicsPreset::Visual:
 			return TEXT("Visual");
+		case EGlasslineGraphicsPreset::VisualUltra:
+			return TEXT("VisualUltra");
 		case EGlasslineGraphicsPreset::VisualHardwareLumen:
 			return TEXT("VisualHardwareLumen");
 		case EGlasslineGraphicsPreset::CompetitiveLow:
@@ -135,6 +137,11 @@ namespace GlasslineSettingsInternal
 
 	EGlasslineGraphicsPreset StringToPreset(const FString& Str)
 	{
+		if (Str.Equals(TEXT("VisualUltra"), ESearchCase::IgnoreCase))
+		{
+			return EGlasslineGraphicsPreset::VisualUltra;
+		}
+
 		if (Str.Equals(TEXT("Visual"), ESearchCase::IgnoreCase))
 		{
 			return EGlasslineGraphicsPreset::Visual;
@@ -214,7 +221,7 @@ bool UGlasslineUserSettingsLibrary::LoadFromDisk(const FString& OptionalOverride
 	{
 		Loaded.PreferredSidearm = GlasslineSettingsInternal::StringToWeapon(StrVal);
 	}
-	if (RootObj->TryGetNumberField(TEXT("preferredArena"), NumVal) && NumVal >= 0.0 && NumVal <= 2.0)
+	if (RootObj->TryGetNumberField(TEXT("preferredArena"), NumVal) && NumVal >= 0.0 && NumVal <= static_cast<double>(EGlasslineArena::SunbreakDistrict))
 	{
 		Loaded.PreferredArena = static_cast<EGlasslineArena>(static_cast<uint8>(NumVal));
 	}
@@ -231,6 +238,16 @@ bool UGlasslineUserSettingsLibrary::LoadFromDisk(const FString& OptionalOverride
 		Loaded.QuickSwapKeyName = FName(*StrVal);
 	}
 
+	// Migrate the old Performance/120 default pair. Preserve other saved combinations.
+	double Version = 1.0;
+	RootObj->TryGetNumberField(TEXT("version"), Version);
+	if (Version < 2.0 && Loaded.VideoPreset == EGlasslineGraphicsPreset::Performance
+		&& FMath::IsNearlyEqual(Loaded.FrameRateCap, 120.0f))
+	{
+		Loaded.VideoPreset = EGlasslineGraphicsPreset::Visual;
+		Loaded.FrameRateCap = 60.0f;
+	}
+
 	CachedSettings = GlasslineSettingsInternal::Sanitize(Loaded);
 	return true;
 }
@@ -242,7 +259,7 @@ bool UGlasslineUserSettingsLibrary::SaveToDisk(const FString& OptionalOverridePa
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(FilePath), true);
 
 	TSharedRef<FJsonObject> RootObj = MakeShared<FJsonObject>();
-	RootObj->SetNumberField(TEXT("version"), 1);
+	RootObj->SetNumberField(TEXT("version"), 2);
 	RootObj->SetNumberField(TEXT("mouseSensitivity"), CachedSettings.MouseSensitivity);
 	RootObj->SetNumberField(TEXT("fieldOfView"), CachedSettings.FieldOfView);
 	RootObj->SetNumberField(TEXT("masterVolume"), CachedSettings.MasterVolume);

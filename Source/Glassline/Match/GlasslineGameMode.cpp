@@ -243,7 +243,7 @@ void AGlasslineGameMode::StartPlay()
 	InitializeBenchmarkCLI();
 
 	const int32 ArenaOption = FCString::Atoi(*UGameplayStatics::ParseOption(OptionsString, TEXT("GlasslineArena")));
-	if (ArenaOption >= 0 && ArenaOption <= static_cast<int32>(EGlasslineArena::CoolingWorks))
+	if (ArenaOption >= 0 && ArenaOption <= static_cast<int32>(EGlasslineArena::SunbreakDistrict))
 	{
 		ActiveArena = static_cast<EGlasslineArena>(ArenaOption);
 	}

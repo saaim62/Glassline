@@ -94,7 +94,8 @@ enum class EGlasslineArena : uint8
 {
 	Terminal = 0,
 	FreightYard,
-	CoolingWorks
+	CoolingWorks,
+	SunbreakDistrict
 };
 
 UENUM(BlueprintType)

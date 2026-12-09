@@ -36,7 +36,9 @@ namespace GlasslineHUDHelpers
 		case EGlasslineGraphicsPreset::CompetitiveLow:
 			return TEXT("COMPETITIVE LOW");
 		case EGlasslineGraphicsPreset::Visual:
-			return TEXT("VISUAL (LUMEN)");
+			return TEXT("VISUAL 60 (LUMEN)");
+		case EGlasslineGraphicsPreset::VisualUltra:
+			return TEXT("ULTRA (NATIVE LUMEN)");
 		case EGlasslineGraphicsPreset::VisualHardwareLumen:
 			return TEXT("VISUAL (HW LUMEN)");
 		case EGlasslineGraphicsPreset::Performance:
@@ -185,10 +187,10 @@ void AGlasslineHUD::DrawHUD()
 			: FMath::Clamp(State.Match.Objective.RelayTimeRemaining / 35.0f, 0.0f, 1.0f);
 		DrawRect(FLinearColor(0.95f, 0.12f, 0.68f, 0.95f), BarX + 2.0f, 84.0f, (BarW - 4.0f) * FillRatio, 22.0f);
 
-		const FString SiteName = (State.Match.Objective.TargetSite == EGlasslineSiteId::Array) ? TEXT("ARRAY") : TEXT("EXCHANGE");
+		const TCHAR* SiteName = AGlasslineTerminalBuilder::GetArenaSiteName(State.ActiveArena, State.Match.Objective.TargetSite);
 		const FString ObjLabel = (State.Match.Objective.InteractionProgress > 0.0f)
 			? FString::Printf(TEXT("CHANNELING RELAY %.0f%%"), State.Match.Objective.InteractionProgress * 100.0f)
-			: FString::Printf(TEXT("RELAY ACTIVE AT %s: %ds"), *SiteName, FMath::CeilToInt(State.Match.Objective.RelayTimeRemaining));
+			: FString::Printf(TEXT("RELAY ACTIVE AT %s: %ds"), SiteName, FMath::CeilToInt(State.Match.Objective.RelayTimeRemaining));
 		DrawText(ObjLabel, FLinearColor::White, BarX + 22.0f, 87.0f, nullptr, 0.92f);
 	}
 
@@ -238,8 +240,8 @@ void AGlasslineHUD::DrawWorldWaypoints(const FGlasslineHUDState& State, float W,
 			? FLinearColor(0.95f, 0.12f, 0.68f, 0.95f)
 			: FLinearColor(0.22f, 0.85f, 1.0f, 0.78f);
 
-		DrawPanelBox(SX - 44.0f, SY - 14.0f, 92.0f, 24.0f, FLinearColor(0.03f, 0.05f, 0.08f, 0.74f), Color);
-		DrawText(WP.Label, Color, SX - 38.0f, SY - 9.0f, nullptr, 0.85f);
+		DrawPanelBox(SX - 60.0f, SY - 14.0f, 124.0f, 24.0f, FLinearColor(0.03f, 0.05f, 0.08f, 0.74f), Color);
+		DrawText(WP.Label, Color, SX - 53.0f, SY - 9.0f, nullptr, 0.85f);
 	}
 }
 
