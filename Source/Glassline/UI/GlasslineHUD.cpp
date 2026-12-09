@@ -80,6 +80,13 @@ void AGlasslineHUD::RegisterButtonRect(float X, float Y, float W, float H,
 
 FGlasslineUIButtonRect AGlasslineHUD::HitTestButton(float ScreenX, float ScreenY) const
 {
+	int32 Width = 0, Height = 0;
+	if (const APlayerController* PC = GetOwningPlayerController()) { PC->GetViewportSize(Width,Height); }
+	if (Width > 0 && Height > 0)
+	{
+		ScreenX *= ButtonCanvasSize.X / Width;
+		ScreenY *= ButtonCanvasSize.Y / Height;
+	}
 	for (const FGlasslineUIButtonRect& Rect : ActiveButtons)
 	{
 		if (ScreenX >= Rect.Min.X && ScreenX <= Rect.Max.X && ScreenY >= Rect.Min.Y && ScreenY <= Rect.Max.Y)
@@ -130,6 +137,7 @@ void AGlasslineHUD::DrawHUD()
 	const FGlasslineHUDState State = ReadModel->GetHUDState();
 	const float W = Canvas->SizeX;
 	const float H = Canvas->SizeY;
+	ButtonCanvasSize = FVector2D(W,H);
 
 	if (State.bInMainMenu)
 	{
@@ -138,7 +146,46 @@ void AGlasslineHUD::DrawHUD()
 	}
 
 
-	DrawWorldWaypoints(State, W, H);
+	if (State.bInPauseMenu)
+	{
+		DrawPauseMenuOverlay(State, W, H);
+		return;
+	}
+	else if (State.Match.Phase == EGlasslineMatchPhase::MatchComplete)
+	{
+		DrawResultsOverlay(State, W, H);
+		return;
+	}
+	else if (State.bLoadoutPanelOpen)
+	{
+		DrawLoadoutPanel(State, W, H);
+		return;
+	}
+
+	if (State.bSniperScope)
+	{
+		const FVector2D Center(W*.5f, H*.5f);
+		const float Radius = FMath::Min(W,H)*.42f;
+		const float Outer = W+H;
+		TArray<FCanvasUVTri> Mask;
+		const auto Triangle = [&Mask](FVector2D A, FVector2D B, FVector2D C)
+		{
+			FCanvasUVTri& Tri = Mask.AddDefaulted_GetRef();
+			Tri.V0_Pos=A; Tri.V1_Pos=B; Tri.V2_Pos=C;
+			Tri.V0_Color=Tri.V1_Color=Tri.V2_Color=FLinearColor::Black;
+		};
+		for (int32 I=0; I<64; ++I)
+		{
+			const float A = 2.f*PI*I/64, B = 2.f*PI*(I+1)/64;
+			const FVector2D U(FMath::Cos(A),FMath::Sin(A)), V(FMath::Cos(B),FMath::Sin(B));
+			Triangle(Center+U*Radius,Center+U*Outer,Center+V*Outer);
+			Triangle(Center+U*Radius,Center+V*Outer,Center+V*Radius);
+		}
+		Canvas->K2_DrawTriangle(nullptr, MoveTemp(Mask));
+		DrawLine(Center.X-Radius,Center.Y,Center.X+Radius,Center.Y,FLinearColor::Black,1.5f);
+		DrawLine(Center.X,Center.Y-Radius,Center.X,Center.Y+Radius,FLinearColor::Black,1.5f);
+	}
+	else { DrawWorldWaypoints(State, W, H); }
 
 	// 2. Top Match Header with Alive Pips & Sudden Death badge
 	const float HeaderW = 540.0f;
@@ -157,6 +204,7 @@ void AGlasslineHUD::DrawHUD()
 	DrawText(RunnerScoreText, FLinearColor(0.18f, 0.85f, 1.0f), HeaderX + 20.0f, 22.0f, nullptr, 1.2f);
 	DrawText(WardenScoreText, FLinearColor(1.0f, 0.62f, 0.24f), HeaderX + HeaderW - 142.0f, 22.0f, nullptr, 1.2f);
 	DrawText(TimerText, FLinearColor::White, HeaderX + 160.0f, 48.0f, nullptr, 0.95f);
+	DrawText(AGlasslineTerminalBuilder::GetArenaName(State.ActiveArena), FLinearColor::White, HeaderX + 180.f, 21.f, nullptr, 1.f);
 
 	// Alive player pips from ScoreboardRows
 	int32 AliveR = 0, AliveW = 0;
@@ -203,19 +251,7 @@ void AGlasslineHUD::DrawHUD()
 	DrawCombatIndicators(State, W, H);
 	DrawKillfeedAndVitals(State, W, H);
 
-	if (State.bInPauseMenu)
-	{
-		DrawPauseMenuOverlay(State, W, H);
-	}
-	else if (State.Match.Phase == EGlasslineMatchPhase::MatchComplete)
-	{
-		DrawResultsOverlay(State, W, H);
-	}
-	else if (State.bLoadoutPanelOpen)
-	{
-		DrawLoadoutPanel(State, W, H);
-	}
-	else if (State.bScoreboardOpen)
+	if (State.bScoreboardOpen)
 	{
 		DrawScoreboardOverlay(State, W, H);
 	}
@@ -265,14 +301,17 @@ void AGlasslineHUD::DrawCombatIndicators(const FGlasslineHUDState& State, float 
 	{
 		const float CX = W * 0.5f;
 		const float CY = H * 0.5f;
-		const float Gap = FMath::Clamp(4.0f + State.CurrentSpreadDegrees * 4.5f, 4.0f, 26.0f);
-		const float TickLen = 7.0f;
-		const FLinearColor CrossColor(0.85f, 0.96f, 1.0f, 0.92f);
+		if (!State.bSniperScope)
+		{
+			const float Gap = FMath::Clamp(4.0f + State.CurrentSpreadDegrees * 4.5f, 4.0f, 26.0f);
+			const float TickLen = 7.0f;
+			const FLinearColor CrossColor(0.85f, 0.96f, 1.0f, 0.92f);
 
-		DrawLine(CX - Gap - TickLen, CY, CX - Gap, CY, CrossColor, 2.0f);
-		DrawLine(CX + Gap, CY, CX + Gap + TickLen, CY, CrossColor, 2.0f);
-		DrawLine(CX, CY - Gap - TickLen, CX, CY - Gap, CrossColor, 2.0f);
-		DrawLine(CX, CY + Gap, CX, CY + Gap + TickLen, CrossColor, 2.0f);
+			DrawLine(CX - Gap - TickLen, CY, CX - Gap, CY, CrossColor, 2.0f);
+			DrawLine(CX + Gap, CY, CX + Gap + TickLen, CY, CrossColor, 2.0f);
+			DrawLine(CX, CY - Gap - TickLen, CX, CY - Gap, CrossColor, 2.0f);
+			DrawLine(CX, CY + Gap, CX, CY + Gap + TickLen, CrossColor, 2.0f);
+		}
 
 		if (State.bShowHitmarker)
 		{
@@ -387,21 +426,46 @@ void AGlasslineHUD::DrawLoadoutPanel(const FGlasslineHUDState& State, float W, f
 	}
 }
 
+void AGlasslineHUD::DrawArenaPicker(const FGlasslineHUDState& State, float X, float Y, float Width)
+{
+	struct FMapButton { EGlasslineArena Arena; EGlasslineUIAction Action; };
+	static constexpr FMapButton Maps[] = {
+		{EGlasslineArena::Terminal,EGlasslineUIAction::SelectTerminal},
+		{EGlasslineArena::FreightYard,EGlasslineUIAction::SelectFreightYard},
+		{EGlasslineArena::CoolingWorks,EGlasslineUIAction::SelectCoolingWorks},
+		{EGlasslineArena::SunbreakDistrict,EGlasslineUIAction::SelectSunbreakDistrict}
+	};
+	const float ButtonW = (Width - 8.f)*.5f;
+	for (int32 I=0; I<4; ++I)
+	{
+		const bool bSelected = Maps[I].Arena == State.SelectedArena;
+		DrawActionButton(X+(I%2)*(ButtonW+8), Y+(I/2)*38, ButtonW, 34,
+			AGlasslineTerminalBuilder::GetArenaName(Maps[I].Arena),
+			bSelected ? FLinearColor(.28f,1,.52f) : FLinearColor(.2f,.61f,.79f), Maps[I].Action, bSelected);
+	}
+}
+
 void AGlasslineHUD::DrawMainMenuOverlay(const FGlasslineHUDState& State, float W, float H)
 {
 	DrawRect(FLinearColor(0.01f, 0.02f, 0.04f, 0.68f), 0.0f, 0.0f, W, H);
 	const float MW = 560.0f;
-	const float MH = 648.0f;
+	const float MH = 680.0f;
 	const float MX = (W - MW) * 0.5f;
 	const float MY = FMath::Max(24.0f, (H - MH) * 0.5f);
 
 	DrawPanelBox(MX, MY, MW, MH, FLinearColor(0.03f, 0.05f, 0.09f, 0.94f), FLinearColor(0.18f, 0.85f, 1.0f, 0.90f));
 	DrawText(TEXT("GLASSLINE  //  RELAY CONTROL"), FLinearColor(0.18f, 0.85f, 1.0f), MX + 28.0f, MY + 22.0f, nullptr, 1.45f);
-	DrawText(TEXT("5v5 Tactical Cyber-Transit Operations"), FLinearColor(0.75f, 0.82f, 0.88f), MX + 28.0f, MY + 50.0f, nullptr, 0.95f);
+	DrawText(TEXT("SELECT MAP   /   Click or press the right arrow"), FLinearColor(0.75f, 0.82f, 0.88f), MX + 28.0f, MY + 50.0f, nullptr, 0.95f);
 
 	float Y = MY + 86.0f;
 	const FLinearColor Cyan(0.18f, 0.85f, 1.0f);
 	const FLinearColor Amber(1.0f, 0.62f, 0.24f);
+
+	DrawArenaPicker(State, MX+28, Y, 504);
+	Y += 82;
+	DrawActionButton(MX + 28.0f, Y, 344.0f, 52.0f, FString::Printf(TEXT("[ENTER] PLAY  %s"), AGlasslineTerminalBuilder::GetArenaName(State.SelectedArena)), FLinearColor(0.22f, 0.95f, 0.65f), EGlasslineUIAction::MenuDeployMatch, true);
+	DrawActionButton(MX + 384.0f, Y, 148.0f, 52.0f, TEXT("EXIT"), Amber, EGlasslineUIAction::MenuQuitGame);
+	Y += 60;
 
 	DrawActionButton(MX + 28.0f, Y, 504.0f, 44.0f,
 		FString::Printf(TEXT("TEAM:  %s"), State.LocalPlayerTeam == EGlasslineTeam::Runners ? TEXT("RUNNERS (Activate Relay at A or B)") : TEXT("WARDENS (Defend & Retake)")),
@@ -411,11 +475,6 @@ void AGlasslineHUD::DrawMainMenuOverlay(const FGlasslineHUDState& State, float W
 	DrawActionButton(MX + 28.0f, Y, 504.0f, 44.0f,
 		FString::Printf(TEXT("PRIMARY:  %s"), *GlasslineHUDHelpers::WeaponLabel(State.SelectedPrimaryWeapon)),
 		Cyan, EGlasslineUIAction::MenuTogglePrimaryWeapon);
-	Y += 54.0f;
-
-	DrawActionButton(MX + 28.0f, Y, 504.0f, 44.0f,
-		FString::Printf(TEXT("MAP:  %s  (CLICK TO CHANGE)"), AGlasslineTerminalBuilder::GetArenaName(State.SelectedArena)),
-		Cyan, EGlasslineUIAction::MenuCycleArena);
 	Y += 54.0f;
 
 	DrawActionButton(MX + 28.0f, Y, 504.0f, 44.0f,
@@ -447,26 +506,27 @@ void AGlasslineHUD::DrawMainMenuOverlay(const FGlasslineHUDState& State, float W
 	DrawPanelBox(MX + 98.0f, Y, 364.0f, 40.0f, FLinearColor(0.05f, 0.08f, 0.12f, 0.85f), Cyan);
 	DrawText(FString::Printf(TEXT("MASTER VOLUME: %.0f%%"), State.MasterVolume * 100.0f), FLinearColor::White, MX + 120.0f, Y + 12.0f, nullptr, 0.98f);
 	DrawActionButton(MX + 468.0f, Y, 64.0f, 40.0f, TEXT(" + "), Cyan, EGlasslineUIAction::MenuVolUp);
-	Y += 58.0f;
-
-	DrawActionButton(MX + 28.0f, Y, 344.0f, 52.0f, TEXT("[ENTER] DEPLOY 5v5 MATCH"), FLinearColor(0.22f, 0.95f, 0.65f), EGlasslineUIAction::MenuDeployMatch, true);
-	DrawActionButton(MX + 384.0f, Y, 148.0f, 52.0f, TEXT("EXIT"), Amber, EGlasslineUIAction::MenuQuitGame);
 }
 
 void AGlasslineHUD::DrawPauseMenuOverlay(const FGlasslineHUDState& State, float W, float H)
 {
 	DrawRect(FLinearColor(0.01f, 0.02f, 0.04f, 0.68f), 0.0f, 0.0f, W, H);
 	const float PW = 520.0f;
-	const float PH = 470.0f;
+	const float PH = 562.0f;
 	const float PX = (W - PW) * 0.5f;
-	const float PY = (H - PH) * 0.5f;
+	const float PY = FMath::Max(4.f,(H - PH) * 0.5f);
 
 	const FLinearColor Cyan(0.18f, 0.85f, 1.0f);
 	const FLinearColor Amber(1.0f, 0.62f, 0.24f);
 	DrawPanelBox(PX, PY, PW, PH, FLinearColor(0.03f, 0.05f, 0.09f, 0.94f), Cyan);
-	DrawText(TEXT("PAUSED  //  LIVE SETTINGS"), Cyan, PX + 24.0f, PY + 18.0f, nullptr, 1.35f);
+	DrawText(TEXT("PAUSED  /  SELECT MAP"), Cyan, PX + 24.0f, PY + 18.0f, nullptr, 1.35f);
 
-	float Y = PY + 62.0f;
+	float Y = PY + 54.0f;
+	DrawArenaPicker(State, PX+24, Y, 472);
+	Y += 80;
+	DrawActionButton(PX+24, Y, 472, 36, FString::Printf(TEXT("START NEW MATCH ON  %s"), AGlasslineTerminalBuilder::GetArenaName(State.SelectedArena)),
+		Cyan, EGlasslineUIAction::MenuDeployMatch);
+	Y += 44;
 	DrawActionButton(PX + 24.0f, Y, 472.0f, 44.0f, TEXT("[ESC / P] RESUME MATCH"), FLinearColor(0.22f, 0.95f, 0.65f), EGlasslineUIAction::PauseResume, true);
 	Y += 54.0f;
 

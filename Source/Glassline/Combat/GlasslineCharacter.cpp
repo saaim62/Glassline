@@ -5,6 +5,8 @@
 #include "Camera/CameraComponent.h"
 #include "Combat/GlasslinePlayerController.h"
 #include "Combat/GlasslineWeaponComponent.h"
+#include "Combat/GlasslineViewModel.h"
+#include "ProceduralMeshComponent.h"
 #include "Core/GlasslineUserSettings.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -17,6 +19,7 @@
 #include "Match/GlasslineGameMode.h"
 #include "Match/GlasslineGameState.h"
 #include "Match/GlasslineRelaySite.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -60,19 +63,31 @@ AGlasslineCharacter::AGlasslineCharacter()
 	// Keep legacy proxy components hidden (HeadVisualMesh stays active as QueryOnly headshot collider)
 	BodyVisualMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BodyVisualMesh"));
 	BodyVisualMesh->SetupAttachment(Capsule);
+	BodyVisualMesh->SetCanEverAffectNavigation(false);
 	BodyVisualMesh->SetVisibility(false);
 	BodyVisualMesh->SetHiddenInGame(true);
 	BodyVisualMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BodyVisualMesh->SetOwnerNoSee(true);
 
 	HeadVisualMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HeadVisualMesh"));
 	HeadVisualMesh->SetupAttachment(Capsule);
 	HeadVisualMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 62.0f));
 	HeadVisualMesh->SetRelativeScale3D(FVector(0.32f, 0.32f, 0.36f));
+	HeadVisualMesh->SetOwnerNoSee(true);
 	HeadVisualMesh->SetVisibility(false);
 	HeadVisualMesh->SetHiddenInGame(true);
 	HeadVisualMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	HeadVisualMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 	HeadVisualMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+
+	SculptedWeapon = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("ArmoryViewModel"));
+	SculptedWeapon->SetupAttachment(FirstPersonCamera);
+	SculptedWeapon->SetRelativeLocation(FVector(31,12,-16));
+	SculptedWeapon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SculptedWeapon->SetCanEverAffectNavigation(false);
+	SculptedWeapon->SetOnlyOwnerSee(true);
+	SculptedWeapon->SetCastShadow(false);
+	SculptedWeapon->SetVisibility(false);
 
 	FirstPersonWeaponMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FirstPersonWeaponMesh"));
 	FirstPersonWeaponMesh->SetupAttachment(FirstPersonCamera);
@@ -84,6 +99,25 @@ AGlasslineCharacter::AGlasslineCharacter()
 	if (SphereMesh.Succeeded())
 	{
 		HeadVisualMesh->SetStaticMesh(SphereMesh.Object);
+		BodyVisualMesh->SetStaticMesh(SphereMesh.Object);
+		BodyVisualMesh->SetRelativeScale3D(FVector(.51,.67,.86));
+		BodyVisualMesh->SetRelativeLocation(FVector(0,0,2));
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const bool bArm = Index < 2;
+			const int Side = (Index%2 == 0) ? -1 : 1;
+			UStaticMeshComponent* Limb = CreateDefaultSubobject<UStaticMeshComponent>(
+				FName(*FString::Printf(TEXT("FallbackLimb%d"), Index)));
+			Limb->SetupAttachment(BodyVisualMesh);
+			Limb->SetAbsolute(false,false,true);
+			Limb->SetRelativeLocation(bArm ? FVector(8,Side*46,4) : FVector(0,Side*18,-62));
+			Limb->SetRelativeRotation(FRotator(bArm ? -32 : 0,0,0));
+			Limb->SetRelativeScale3D(bArm ? FVector(.19,.20,.62) : FVector(.23,.26,.66));
+			Limb->SetStaticMesh(SphereMesh.Object);
+			Limb->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Limb->SetCanEverAffectNavigation(false);
+			Limb->SetOwnerNoSee(true);
+		}
 	}
 
 	// Production First-Person Arms + Gloves + Rigged Rifle
@@ -118,7 +152,10 @@ AGlasslineCharacter::AGlasslineCharacter()
 	MuzzleFlashLight->SetRelativeLocation(FVector(78.0f, 12.0f, -8.0f));
 	MuzzleFlashLight->SetLightColor(FLinearColor(0.45f, 0.90f, 1.0f));
 	MuzzleFlashLight->SetIntensity(0.0f);
-	MuzzleFlashLight->SetAttenuationRadius(420.0f);
+	// Keep the flash on the muzzle instead of lighting the camera and nearby walls.
+	MuzzleFlashLight->SetAttenuationRadius(45.0f);
+	MuzzleFlashLight->SetIndirectLightingIntensity(0.f);
+	MuzzleFlashLight->SetVolumetricScatteringIntensity(0.f);
 	MuzzleFlashLight->SetCastShadows(false);
 
 
@@ -160,15 +197,7 @@ void AGlasslineCharacter::EnsureVisualAndAudioAssetsLoaded()
 		FPRifleMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/FirstPersonRifleAnimations/Meshes/Weapon/SKM_Weapon_Full.SKM_Weapon_Full"));
 	}
 	FPSMGMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Glassline/Weapons/SKM_KP9_CyberSMG.SKM_KP9_CyberSMG"));
-	if (!FPSMGMeshAsset)
-	{
-		FPSMGMeshAsset = FPRifleMeshAsset;
-	}
 	FPSidearmMeshAsset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Glassline/Weapons/SKM_S4_CyberSidearm.SKM_S4_CyberSidearm"));
-	if (!FPSidearmMeshAsset)
-	{
-		FPSidearmMeshAsset = FPRifleMeshAsset;
-	}
 
 	Anim3P_IdleCombat = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Locomotion_Combat/Idle_Combat.Idle_Combat"));
 	Anim3P_IdleAim = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/ParagonWraith/Characters/Heroes/Wraith/Animations/Idle_Ability_RMB.Idle_Ability_RMB"));
@@ -270,21 +299,29 @@ void AGlasslineCharacter::RefreshActiveFirstPersonWeaponVisuals()
 		return;
 	}
 
-	USkeletalMesh* DesiredMesh = FPRifleMeshAsset.Get();
-	FLinearColor FlashColor(0.35f, 0.88f, 1.0f);
-
-	if (ActiveSlot == EGlasslineWeaponSlot::Sidearm)
+	const UGlasslineWeaponComponent* Active = GetWeaponComponent();
+	if (!Active) { return; }
+	const auto& Definition = Active->GetDefinition();
+	USkeletalMesh* DesiredMesh = nullptr;
+	switch (Definition.WeaponEnumId)
 	{
-		DesiredMesh = FPSidearmMeshAsset.Get();
-		FlashColor = FLinearColor(0.55f, 0.92f, 1.0f);
+	case EGlasslineWeaponId::VX79_Kestrel: DesiredMesh = FPRifleMeshAsset.Get(); break;
+	case EGlasslineWeaponId::KP9_Viper: DesiredMesh = FPSMGMeshAsset.Get(); break;
+	case EGlasslineWeaponId::S4_Talon: DesiredMesh = FPSidearmMeshAsset.Get(); break;
+	default: break;
 	}
-	else if (WeaponComponent && WeaponComponent->GetDefinition().WeaponClass == EGlasslineWeaponClass::SMG)
+	bUseSculptedWeapon = !DesiredMesh || !FPHandsMeshAsset ||
+		(!FirstPersonHandsMesh->DoesSocketExist(TEXT("hand_r")) && !FirstPersonHandsMesh->DoesSocketExist(TEXT("weapon_r")));
+	if (bUseSculptedWeapon && SculptedId != Definition.WeaponEnumId)
 	{
-		DesiredMesh = FPSMGMeshAsset.Get();
-		FlashColor = FLinearColor(1.0f, 0.65f, 0.25f);
+		bUseSculptedWeapon = GlasslineViewModel::Build(*SculptedWeapon, Definition.WeaponEnumId);
+		SculptedId = bUseSculptedWeapon ? Definition.WeaponEnumId : EGlasslineWeaponId::None;
 	}
+	SyncViewModelVisibility();
+	const FLinearColor FlashColor = Definition.WeaponClass == EGlasslineWeaponClass::SMG
+		? FLinearColor(1.0f,.65f,.25f) : FLinearColor(.35f,.88f,1.0f);
 
-	if (DesiredMesh && FirstPersonRifleMesh->GetSkeletalMeshAsset() != DesiredMesh)
+	if (!bUseSculptedWeapon && DesiredMesh && FirstPersonRifleMesh->GetSkeletalMeshAsset() != DesiredMesh)
 	{
 		FirstPersonRifleMesh->SetSkeletalMesh(DesiredMesh);
 		if (AnimWep_Idle)
@@ -298,6 +335,17 @@ void AGlasslineCharacter::RefreshActiveFirstPersonWeaponVisuals()
 	}
 
 	UpdateMovementSpeedLimits();
+}
+
+void AGlasslineCharacter::SyncViewModelVisibility()
+{
+	const auto* Weapon = GetWeaponComponent();
+	const bool bScoped = bIsADS && Weapon && Weapon->GetDefinition().WeaponClass == EGlasslineWeaponClass::Sniper;
+	const bool bVisible = bAlive && bCaptureAllowsViewModel && !bScoped;
+	FirstPersonHandsMesh->SetVisibility(bVisible);
+	FirstPersonGlovesMesh->SetVisibility(bVisible);
+	FirstPersonRifleMesh->SetVisibility(bVisible && !bUseSculptedWeapon);
+	SculptedWeapon->SetVisibility(bVisible && bUseSculptedWeapon);
 }
 
 void AGlasslineCharacter::UpdateMovementSpeedLimits()
@@ -370,6 +418,7 @@ void AGlasslineCharacter::Tick(float DeltaSeconds)
 		OneShot1PRemaining = FMath::Max(0.0f, OneShot1PRemaining - DeltaSeconds);
 	}
 
+	SyncViewModelVisibility();
 	UpdateFirstPersonWeaponTransform(DeltaSeconds);
 	UpdateFirstPersonAnimation(DeltaSeconds);
 	UpdateThirdPersonAnimation(DeltaSeconds);
@@ -432,6 +481,8 @@ FGlasslineDamageResult AGlasslineCharacter::ApplyGlasslineDamage(const FGlasslin
 		}
 		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		HeadVisualMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		BodyVisualMesh->SetVisibility(false,true);
+		HeadVisualMesh->SetVisibility(false);
 		if (USkeletalMeshComponent* Mesh3P = GetMesh())
 		{
 			Mesh3P->SetVisibility(false, true);
@@ -609,12 +660,20 @@ bool AGlasslineCharacter::FireWeaponOnce(FRandomStream* OptionalRng, FHitResult*
 		{
 			FireCue = Sound_FireSMG ? Sound_FireSMG.Get() : Sound_Fire.Get();
 		}
-		PlaySoundCueSafe(FireCue, AimLoc, IsPlayerControlled() ? 0.85f : 0.62f);
+		float Pitch = 1.0f;
+		switch (ActiveWep->GetDefinition().WeaponClass)
+		{
+		case EGlasslineWeaponClass::Sniper: Pitch = .64f; break;
+		case EGlasslineWeaponClass::Shotgun: Pitch = .75f; break;
+		case EGlasslineWeaponClass::LMG: Pitch = .86f; break;
+		default: break;
+		}
+		PlaySoundCueSafe(FireCue, AimLoc, IsPlayerControlled() ? 0.85f : 0.62f, Pitch);
 
 		if (MuzzleFlashLight && IsPlayerControlled())
 		{
-			MuzzleFlashLight->SetIntensity(220.0f);
-			MuzzleFlashRemaining = 0.045f;
+			MuzzleFlashLight->SetIntensity(65.f);
+			MuzzleFlashRemaining = 0.025f;
 		}
 
 		UAnimSequence* FireSeq = bIsADS ? (Anim1P_ADSFire ? Anim1P_ADSFire.Get() : Anim1P_Fire.Get()) : Anim1P_Fire.Get();
@@ -885,6 +944,31 @@ void AGlasslineCharacter::UpdateTeamAppearance()
 	{
 		Mesh3P->SetSkeletalMesh(DesiredMesh);
 	}
+	// Marketplace characters are optional in a clean checkout.
+	const bool bProxy = !Mesh3P->GetSkeletalMeshAsset();
+	BodyVisualMesh->SetHiddenInGame(!bProxy, true);
+	BodyVisualMesh->SetVisibility(bProxy && bAlive, true);
+	HeadVisualMesh->SetHiddenInGame(!bProxy);
+	HeadVisualMesh->SetVisibility(bProxy && bAlive);
+	if (bProxy)
+	{
+		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (Base)
+		{
+			UMaterialInstanceDynamic* Tint = Cast<UMaterialInstanceDynamic>(BodyVisualMesh->GetMaterial(0));
+			if (!Tint) { Tint = BodyVisualMesh->CreateDynamicMaterialInstance(0,Base); }
+			if (Tint)
+			{
+				Tint->SetVectorParameterValue(TEXT("Color"), Team == EGlasslineTeam::Runners
+					? FLinearColor(.12f,.65f,.78f) : FLinearColor(.95f,.43f,.14f));
+				HeadVisualMesh->SetMaterial(0,Tint);
+				for (USceneComponent* Child : BodyVisualMesh->GetAttachChildren())
+				{
+					if (auto* Limb = Cast<UStaticMeshComponent>(Child)) { Limb->SetMaterial(0,Tint); }
+				}
+			}
+		}
+	}
 	Mesh3P->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 
 	if (HeadVisualMesh)
@@ -999,6 +1083,19 @@ void AGlasslineCharacter::UpdateFirstPersonWeaponTransform(float DeltaSeconds)
 	const FVector RecoilShift(-Recoil.Y * 0.45f, Recoil.X * 0.25f, Recoil.Y * 0.12f);
 	const FVector CurrentLoc = FirstPersonHandsMesh->GetRelativeLocation();
 	FirstPersonHandsMesh->SetRelativeLocation(FMath::VInterpTo(CurrentLoc, TargetLoc + RecoilShift, DeltaSeconds, 18.0f));
+	if (bUseSculptedWeapon && bAlive)
+	{
+		FVector Grip(31,12,-16);
+		if (FirstPersonHandsMesh->DoesSocketExist(TEXT("hand_r")))
+		{
+			Grip = FirstPersonCamera->GetComponentTransform().InverseTransformPosition(
+				FirstPersonHandsMesh->GetSocketLocation(TEXT("hand_r")));
+		}
+		const float ReloadTilt = ActiveWep && ActiveWep->GetAmmoState().bReloading
+			? FMath::Sin(PI * ActiveWep->GetReloadProgress()) : 0.0f;
+		SculptedWeapon->SetRelativeLocation(Grip + FVector(0,0,3));
+		SculptedWeapon->SetRelativeRotation(FRotator(Recoil.Y * 1.8f - ReloadTilt * 16, -4, ReloadTilt * -28));
+	}
 }
 
 void AGlasslineCharacter::UpdateFirstPersonAnimation(float DeltaSeconds)
@@ -1118,7 +1215,7 @@ void AGlasslineCharacter::UpdateReloadAudioAndFootsteps(float DeltaSeconds)
 	}
 }
 
-void AGlasslineCharacter::PlaySoundCueSafe(USoundBase* Sound, const FVector& Location, float VolumeMultiplier)
+void AGlasslineCharacter::PlaySoundCueSafe(USoundBase* Sound, const FVector& Location, float VolumeMultiplier, float Pitch)
 {
 	if (!Sound)
 	{
@@ -1133,7 +1230,7 @@ void AGlasslineCharacter::PlaySoundCueSafe(USoundBase* Sound, const FVector& Loc
 	{
 		if (World->IsGameWorld() && GEngine && !IsRunningCommandlet())
 		{
-			UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, ScaledVol);
+			UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, ScaledVol, Pitch);
 		}
 	}
 }
@@ -1147,7 +1244,7 @@ bool AGlasslineCharacter::IsThirdPersonRigAnimated() const
 bool AGlasslineCharacter::IsFirstPersonRigAnimated() const
 {
 	return FirstPersonHandsMesh && FirstPersonHandsMesh->GetSkeletalMeshAsset() != nullptr
-		&& FirstPersonRifleMesh && FirstPersonRifleMesh->GetSkeletalMeshAsset() != nullptr
+		&& (bUseSculptedWeapon || (FirstPersonRifleMesh && FirstPersonRifleMesh->GetSkeletalMeshAsset() != nullptr))
 		&& !ActiveFirstPersonAnimName.IsEmpty();
 }
 
@@ -1156,6 +1253,8 @@ void AGlasslineCharacter::SetFirstPersonPresentationVisibleForCapture(bool bVisi
 	EnsureVisualAndAudioAssetsLoaded();
 	if (FirstPersonHandsMesh)
 	{
+		bCaptureAllowsViewModel = bVisible;
+		SculptedWeapon->SetOnlyOwnerSee(!bVisible);
 		FirstPersonHandsMesh->SetOnlyOwnerSee(!bVisible);
 		FirstPersonHandsMesh->SetOwnerNoSee(false);
 		FirstPersonHandsMesh->SetVisibility(bVisible, true);
@@ -1174,6 +1273,7 @@ void AGlasslineCharacter::SetFirstPersonPresentationVisibleForCapture(bool bVisi
 	}
 	if (USkeletalMeshComponent* Mesh3P = GetMesh())
 	{
+		SyncViewModelVisibility();
 		Mesh3P->SetOwnerNoSee(bVisible);
 		Mesh3P->SetVisibility(!bVisible, true);
 	}

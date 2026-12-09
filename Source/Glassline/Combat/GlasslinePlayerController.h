@@ -59,6 +59,7 @@ private:
 	void OnSelectKP9();
 	void OnTogglePause();
 	void OnMenuConfirm();
+	void OnNextArena();
 	void OnScoreboardPressed();
 	void OnScoreboardReleased();
 

@@ -46,3 +46,7 @@ The original buildings, cistern and solar covers are assembled at runtime by `Gl
 | Dry Ground Rocks | [Rob Tuytel, Poly Haven](https://polyhaven.com/a/dry_ground_rocks) | $0, CC0 1.0 | Converted the same channels for the dirt and crushed stone ground. |
 
 The albedo maps are 1024 pixels square. The normal and packed maps are 512 pixels square. DDS decoding, channel formats and mip sizes were checked offline. In-engine lighting, shader sampling and collision still need a macOS playtest.
+
+### Armory view models and fallback characters
+
+Glassline's original weapon profiles and geometry are authored in `Source/Glassline/Combat/GlasslineWeaponShapes.h`. The in-game mesh builder uses Unreal basic-shape material instances and no third-party weapon art. The local character uses the existing skeletal models for the Kestrel, Viper and Talon when the hand rig is available. Each of the 24 entries also has its own procedural model. The models use centimeters and render in first person with collision and navigation disabled. The reference sheet in `Docs/Evidence/Armory/ViewModels.png` is a shared-scale geometry inspection. The lightweight team-colored character fallback uses Epic's engine primitives under the Unreal Engine license, with the existing character capsule and head collision.

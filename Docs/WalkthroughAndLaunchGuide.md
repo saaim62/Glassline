@@ -1,5 +1,13 @@
 # Glassline — Walkthrough & Launch Guide
 
+## Play the current source on macOS
+
+From the checkout containing this PR, run `bash Scripts/PlayMac.sh`. This compiles the current source and opens a standalone game window. Set `UE_ROOT` if Unreal is installed elsewhere. A previously packaged `Glassline.app` contains the code it was built with.
+
+The main menu shows Terminal, Freight Yard, Cooling Works and Sunbreak District. Select a map and press **Enter**. During a match, press **P**, select a map, then click **Start new match**. The match header shows the deployed arena. All four layouts use the Terminal world package. The editor's Maps folder therefore has one shipping level file.
+
+Press **B** to equip a weapon from the six categories. For the heavy sniper, choose **M-50 Titan** under **Snipers**, then hold the right mouse button to use its scope.
+
 ## 1. Quick Launch (Standalone Packaged macOS Build)
 
 Launch the Apple Silicon packaged release directly from Finder or Terminal:
@@ -25,7 +33,7 @@ Or launch directly in Terminal (e.g. `1920x1080` windowed with unlocked VSync):
 | Fire / Aim Down Sights (ADS) | `Left Click` / `Right Click` |
 | Reload | `R` |
 | Swap Weapon (`Primary <-> S-4 Talon`) | `1`, `2`, or `Q` *(cancels active reload cleanly without losing reserve ammo)* |
-| Open Loadout Bar (`Prep` / Spawn) | `B`, or press `F1` (`VX-79 Kestrel`) / `F2` (`KP-9 Viper`) |
+| Open Armory | `B`, or press `F1` (`VX-79 Kestrel`) / `F2` (`KP-9 Viper`) |
 | Activate / Disable Relay | Hold `E` or `F` near `[A] EXCHANGE` or `[B] ARRAY` |
 | Scoreboard | Hold `Tab` |
 | Pause & Live Settings Menu | `Esc` or `P` |
